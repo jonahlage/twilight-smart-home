@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TwiLight Smart Home</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="alternate icon" href="./favicon.ico" type="image/x-icon">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="./base.css">
@@ -128,6 +131,13 @@
             </button>
           </form>
 
+          <div class="auth-demo">
+            <div class="auth-demo-divider" role="separator"><span>or</span></div>
+            <button type="button" class="auth-demo-btn" id="tryDemoBtn">Try the demo</button>
+            <p class="auth-demo-hint">Explore the full dashboard with sample devices. No account needed.</p>
+            <p class="auth-demo-note" id="authBackendNote" hidden></p>
+          </div>
+
           <p class="auth-footer">
             By continuing, you agree to TwiLight's Terms and Privacy Policy
           </p>
@@ -208,7 +218,7 @@
       </div>
       <button class="sidebar-signout" id="signOutBtn" type="button" aria-label="Sign out">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        Sign Out
+        <span id="signOutLabel">Sign Out</span>
       </button>
     </aside>
 
@@ -244,6 +254,11 @@
 
     <!-- ===== MAIN CONTENT ===== -->
     <main class="main" id="main-content">
+
+      <div class="guest-banner" id="guestBanner" hidden role="status">
+        <p>Demo mode uses sample data in this tab only. Nothing is sent to a server.</p>
+        <button type="button" class="guest-banner-exit" id="exitDemoBtn">Exit demo</button>
+      </div>
 
       <!-- DASHBOARD VIEW -->
       <section class="view active" id="view-dashboard">
@@ -460,7 +475,8 @@
                 Sync All
               </button>
             </div>
-            <p class="settings-card-desc">Connect your smart home devices from trusted manufacturers. API keys are encrypted and stored securely on the server — never in your browser.</p>
+            <p class="settings-card-desc" id="smartIntegrationsDesc">Connect your smart home devices from trusted manufacturers. API keys are encrypted and stored securely on the server — never in your browser.</p>
+            <p class="guest-integration-note" id="guestIntegrationNote" hidden>Govee and LIFX need a real account and the TwiLight API. In this demo you can still control the sample devices, scenes, automations, and energy charts on this page.</p>
             <div id="smartProvidersGrid" class="smart-providers-grid">
               <!-- Populated by JS -->
             </div>
@@ -529,13 +545,13 @@
               <div>
                 <div class="setting-label">Display Name</div>
               </div>
-              <input class="setting-input" type="text" value="Jonah" aria-label="Display name">
+              <input class="setting-input" id="settingDisplayName" type="text" value="Jonah" aria-label="Display name">
             </div>
             <div class="setting-row">
               <div>
                 <div class="setting-label">Email</div>
               </div>
-              <span class="setting-value">jonahxray@gmail.com</span>
+              <span class="setting-value" id="settingUserEmail">jonahxray@gmail.com</span>
             </div>
           </div>
 

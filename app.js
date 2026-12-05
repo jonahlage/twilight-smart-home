@@ -6,17 +6,40 @@
   // =============================================
   // AUTH STATE
   // =============================================
-  // API_BASE: auto-detects environment
-  // - Deployed (via deploy_website): __CGI_BIN__/api.py (replaced at build time)
-  // - Local development: http://localhost:5000/api
-  const API_BASE = (() => {
-    const placeholder = '__CGI_BIN__/api.py';
-    // If the placeholder was NOT replaced, we're running locally
-    if (placeholder.includes('__CGI')) return 'http://localhost:5000/api';
-    return placeholder;
-  })();
+  // Public API root for the static site (GitHub Pages and any non-local host).
+  // Set this to an HTTPS URL with no trailing slash, for example:
+  //   https://api.example.com/api
+  // Leave it empty when no public backend is deployed. Local pages
+  // (localhost, 127.0.0.1, ::1) always use the local twilight-api.
+  const PRODUCTION_API_BASE = '';
+
+  const LOCAL_API_BASE = 'http://localhost:5000/api';
+
+  function resolveApiBase() {
+    const host = String(location.hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') {
+      return LOCAL_API_BASE;
+    }
+
+    const configured = String(PRODUCTION_API_BASE || '').trim().replace(/\/+$/, '');
+    if (!configured || !/^https?:\/\//i.test(configured)) return null;
+    // Pages is served over HTTPS. Skip an http:// base so the browser
+    // never fires a mixed-content request when nothing public is configured.
+    if (location.protocol === 'https:' && /^http:\/\//i.test(configured)) return null;
+    return configured;
+  }
+
+  const API_BASE = resolveApiBase();
   let authToken = null;
   let currentUser = null;
+  let guestMode = false;
+
+  const AUTH_NOTE_UNCONFIGURED =
+    'This preview is not connected to a server. Sign in needs the TwiLight API. Try the demo to open the dashboard with sample data.';
+  const AUTH_NOTE_UNREACHABLE =
+    "Can't reach the TwiLight server. Try the demo to open the dashboard with sample data.";
+  const DEMO_INTEGRATION_MESSAGE =
+    'Govee and LIFX need a real account and the TwiLight API. This demo keeps changes in your browser.';
 
   // Default devices to create for new users
   const DEFAULT_DEVICES = [
@@ -45,7 +68,26 @@
   // =============================================
   // AUTH API CALLS
   // =============================================
+  function offlineResult(error) {
+    return { ok: false, status: 0, offline: true, error: error };
+  }
+
+  function isAuthPath(path) {
+    return String(path || '').indexOf('/auth/') === 0;
+  }
+
   async function apiRequest(path, options = {}) {
+    if (guestMode) {
+      return offlineResult('This demo does not call the server. A real account and the TwiLight API are required for that.');
+    }
+    if (!API_BASE) {
+      return offlineResult(
+        isAuthPath(path)
+          ? 'No server is configured for this site. Try the demo to look around with sample data.'
+          : 'No TwiLight API is configured for this site.'
+      );
+    }
+
     const headers = {
       'Content-Type': 'application/json',
       ...(options.headers || {}),
@@ -64,7 +106,11 @@
       }
       return { ok: true, status: res.status, data };
     } catch (err) {
-      return { ok: false, status: 0, error: 'Network error. Please check your connection.' };
+      return offlineResult(
+        isAuthPath(path)
+          ? "Can't reach the TwiLight server. Try the demo to look around with sample data."
+          : "Can't reach the TwiLight server."
+      );
     }
   }
 
@@ -144,6 +190,69 @@
     if (emailEl) emailEl.textContent = currentUser.email || '';
     if (avatarEl) avatarEl.textContent = displayName.charAt(0).toUpperCase();
     if (welcomeEl) welcomeEl.textContent = displayName;
+
+    const profileName = document.getElementById('settingDisplayName');
+    const profileEmail = document.getElementById('settingUserEmail');
+    if (profileName) profileName.value = displayName;
+    if (profileEmail) profileEmail.textContent = currentUser.email || '';
+  }
+
+  function showAuthGuidance(message) {
+    const note = document.getElementById('authBackendNote');
+    if (!note) return;
+    if (!message) {
+      note.textContent = '';
+      note.hidden = true;
+      return;
+    }
+    note.textContent = message;
+    note.hidden = false;
+  }
+
+  function setSessionChrome() {
+    const label = document.getElementById('signOutLabel');
+    const btn = document.getElementById('signOutBtn');
+    const banner = document.getElementById('guestBanner');
+    document.body.classList.toggle('is-guest', guestMode);
+    if (label) label.textContent = guestMode ? 'Exit demo' : 'Sign Out';
+    if (btn) btn.setAttribute('aria-label', guestMode ? 'Exit demo' : 'Sign out');
+    if (banner) banner.hidden = !guestMode;
+  }
+
+  function enterGuestMode() {
+    guestMode = true;
+    authToken = null;
+    currentUser = {
+      display_name: 'Guest',
+      email: 'Sample data only',
+    };
+    onAuthSuccess();
+  }
+
+  async function leaveSession() {
+    const wasGuest = guestMode;
+    guestMode = false;
+    if (!wasGuest && API_BASE) {
+      await logoutUser();
+    }
+    authToken = null;
+    currentUser = null;
+    hideToast();
+    setSessionChrome();
+    showAuthScreen();
+
+    const loginFormEl = document.getElementById('loginForm');
+    const registerFormEl = document.getElementById('registerForm');
+    if (loginFormEl) loginFormEl.reset();
+    if (registerFormEl) registerFormEl.reset();
+    hideAuthError('loginError');
+    hideAuthError('registerError');
+    updatePasswordStrength('');
+    document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
+    const loginTab = document.querySelector('.auth-tab[data-tab="login"]');
+    if (loginTab) loginTab.classList.add('active');
+    if (loginFormEl) loginFormEl.style.display = '';
+    if (registerFormEl) registerFormEl.style.display = 'none';
   }
 
   function showAuthError(containerId, message) {
@@ -273,6 +382,7 @@
 
         const result = await loginUser(email, password);
         setButtonLoading('loginBtn', false);
+        if (guestMode) return;
 
         if (!result.ok) {
           showAuthError('loginError', result.error);
@@ -311,6 +421,7 @@
 
         const result = await registerUser(email, password, displayName);
         setButtonLoading('registerBtn', false);
+        if (guestMode) return;
 
         if (!result.ok) {
           showAuthError('registerError', result.error);
@@ -327,36 +438,20 @@
       });
     }
 
-    // Sign out button
+    const tryDemoBtn = document.getElementById('tryDemoBtn');
+    if (tryDemoBtn) tryDemoBtn.addEventListener('click', enterGuestMode);
+
+    const exitDemoBtn = document.getElementById('exitDemoBtn');
+    if (exitDemoBtn) exitDemoBtn.addEventListener('click', leaveSession);
+
     const signOutBtn = document.getElementById('signOutBtn');
-    if (signOutBtn) {
-      signOutBtn.addEventListener('click', async () => {
-        await logoutUser();
-        authToken = null;
-        currentUser = null;
-        showAuthScreen();
-        // Reset forms
-        const loginFormEl = document.getElementById('loginForm');
-        const registerFormEl = document.getElementById('registerForm');
-        if (loginFormEl) loginFormEl.reset();
-        if (registerFormEl) registerFormEl.reset();
-        hideAuthError('loginError');
-        hideAuthError('registerError');
-        updatePasswordStrength('');
-        // Reset tab to login
-        document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
-        const loginTab = document.querySelector('.auth-tab[data-tab="login"]');
-        if (loginTab) loginTab.classList.add('active');
-        if (loginFormEl) loginFormEl.style.display = '';
-        if (registerFormEl) registerFormEl.style.display = 'none';
-      });
-    }
+    if (signOutBtn) signOutBtn.addEventListener('click', leaveSession);
   }
 
   function onAuthSuccess() {
     updateUserDisplay();
+    setSessionChrome();
     hideAuthScreen();
-    // Kick off dashboard
     initDashboard();
   }
 
@@ -1228,21 +1323,33 @@
   // SMART DEVICE API CALLS
   // =============================================
 
+  function integrationsNeedAccount() {
+    return guestMode || !API_BASE;
+  }
+
+  function defaultSmartProviders() {
+    return [
+      { id: 'govee', name: 'Govee', description: 'Smart LED lights, strips, and home devices', key_label: 'Govee API Key', key_hint: 'Find at https://developer.govee.com — free tier available', connected: false },
+      { id: 'lifx', name: 'LIFX', description: 'Smart WiFi light bulbs and strips', key_label: 'LIFX Personal Access Token', key_hint: 'Generate at https://cloud.lifx.com/settings', connected: false },
+    ];
+  }
+
   async function loadSmartProviders() {
+    if (integrationsNeedAccount()) {
+      smartProviders = defaultSmartProviders();
+      return smartProviders;
+    }
     const result = await apiRequest('/smart/providers', { method: 'GET' });
     if (result.ok && result.data && result.data.providers) {
       smartProviders = result.data.providers;
     } else {
-      // Fallback: show providers from local config even if API fails
-      smartProviders = [
-        { id: 'govee', name: 'Govee', description: 'Smart LED lights, strips, and home devices', key_label: 'Govee API Key', key_hint: 'Find at https://developer.govee.com — free tier available', connected: false },
-        { id: 'lifx', name: 'LIFX', description: 'Smart WiFi light bulbs and strips', key_label: 'LIFX Personal Access Token', key_hint: 'Generate at https://cloud.lifx.com/settings', connected: false },
-      ];
+      smartProviders = defaultSmartProviders();
     }
     return smartProviders;
   }
 
   async function connectProvider(provider, apiKey) {
+    if (integrationsNeedAccount()) return offlineResult(DEMO_INTEGRATION_MESSAGE);
     return apiRequest('/smart/connect', {
       method: 'POST',
       body: JSON.stringify({ provider, api_key: apiKey }),
@@ -1250,6 +1357,7 @@
   }
 
   async function disconnectProvider(provider) {
+    if (integrationsNeedAccount()) return offlineResult(DEMO_INTEGRATION_MESSAGE);
     return apiRequest('/smart/disconnect', {
       method: 'POST',
       body: JSON.stringify({ provider }),
@@ -1257,6 +1365,11 @@
   }
 
   async function loadSmartDevices() {
+    if (integrationsNeedAccount()) {
+      smartDevices = [];
+      renderSmartDevicesGrid();
+      return smartDevices;
+    }
     const result = await apiRequest('/smart/devices', { method: 'GET' });
     if (result.ok) {
       smartDevices = result.data.devices || [];
@@ -1266,6 +1379,11 @@
   }
 
   async function syncSmartDevices(provider) {
+    if (integrationsNeedAccount()) {
+      showToast(DEMO_INTEGRATION_MESSAGE, 'info');
+      renderSmartDevicesGrid();
+      return offlineResult(DEMO_INTEGRATION_MESSAGE);
+    }
     const body = provider ? { provider } : {};
     const result = await apiRequest('/smart/sync', {
       method: 'POST',
@@ -1282,6 +1400,10 @@
   }
 
   async function controlSmartDevice(deviceId, action, value) {
+    if (integrationsNeedAccount()) {
+      showToast(DEMO_INTEGRATION_MESSAGE, 'info');
+      return offlineResult(DEMO_INTEGRATION_MESSAGE);
+    }
     const payload = { device_id: deviceId, action };
     if (value !== undefined) payload.value = value;
     const result = await apiRequest('/smart/control', {
@@ -1302,6 +1424,13 @@
   // =============================================
   // TOAST NOTIFICATIONS
   // =============================================
+  function hideToast() {
+    const toast = document.querySelector('.toast-notification');
+    if (!toast) return;
+    clearTimeout(toast._timeout);
+    toast.classList.remove('show');
+  }
+
   function showToast(message, type) {
     let toast = document.querySelector('.toast-notification');
     if (!toast) {
@@ -1317,7 +1446,7 @@
     clearTimeout(toast._timeout);
     toast._timeout = setTimeout(() => {
       toast.classList.remove('show');
-    }, 3000);
+    }, 4000);
   }
 
   // =============================================
@@ -1332,6 +1461,7 @@
 
     if (smartDevices.length === 0) {
       grid.innerHTML = '';
+      applySmartEmptyCopy();
       if (empty) empty.style.display = '';
       if (countEl) countEl.textContent = '0 devices';
       return;
@@ -1375,6 +1505,24 @@
         <div class="device-status">${statusText}</div>
         ${controls}
       </div>`;
+  }
+
+  function applySmartEmptyCopy() {
+    const empty = document.getElementById('smartDevicesEmpty');
+    if (!empty) return;
+    const title = empty.querySelector('h3');
+    const body = empty.querySelector('p');
+    const action = empty.querySelector('button');
+    const demo = integrationsNeedAccount();
+    if (title) {
+      title.textContent = demo ? 'No live smart devices in the demo' : 'No smart devices connected';
+    }
+    if (body) {
+      body.textContent = demo
+        ? 'Govee and LIFX need a real account and the TwiLight API. Use Local Devices for the sample home.'
+        : 'Go to Settings to connect your Govee or LIFX account.';
+    }
+    if (action) action.style.display = demo ? 'none' : '';
   }
 
   function escapeHtml(str) {
@@ -1435,15 +1583,20 @@
   // =============================================
   // RENDER: SETTINGS VIEW (Smart Integrations)
   // =============================================
+  function updateIntegrationCopy() {
+    const desc = document.getElementById('smartIntegrationsDesc');
+    const note = document.getElementById('guestIntegrationNote');
+    const demo = integrationsNeedAccount();
+    if (desc) desc.hidden = demo;
+    if (note) note.hidden = !demo;
+  }
+
   async function renderSettingsView() {
+    updateIntegrationCopy();
     try {
       await loadSmartProviders();
     } catch (e) {
-      // If API call fails, use fallback providers
-      smartProviders = [
-        { id: 'govee', name: 'Govee', description: 'Smart LED lights, strips, and home devices', key_label: 'Govee API Key', key_hint: 'Find at https://developer.govee.com — free tier available', connected: false },
-        { id: 'lifx', name: 'LIFX', description: 'Smart WiFi light bulbs and strips', key_label: 'LIFX Personal Access Token', key_hint: 'Generate at https://cloud.lifx.com/settings', connected: false },
-      ];
+      smartProviders = defaultSmartProviders();
     }
     renderSmartProvidersGrid();
     initSmartConnectModal();
@@ -1454,6 +1607,7 @@
     const container = document.getElementById('smartProvidersGrid');
     if (!container) return;
 
+    const demo = integrationsNeedAccount();
     container.innerHTML = smartProviders.map(p => {
       const connClass = p.connected ? ' connected' : '';
       const statusHtml = p.connected
@@ -1466,7 +1620,7 @@
              <button class="btn-connect-provider disconnect" data-provider-action="disconnect" data-provider="${p.id}">Disconnect</button>
            </div>`
         : `<div class="smart-provider-actions">
-             <button class="btn-connect-provider connect" data-provider-action="connect" data-provider="${p.id}">Connect</button>
+             <button class="btn-connect-provider ${demo ? 'needs-account' : 'connect'}" data-provider-action="connect" data-provider="${p.id}">${demo ? 'Needs account' : 'Connect'}</button>
            </div>`;
 
       return `
@@ -1489,8 +1643,16 @@
         const provider = btn.dataset.provider;
         const action = btn.dataset.providerAction;
         if (action === 'connect' || action === 'reconnect') {
+          if (integrationsNeedAccount()) {
+            showToast(DEMO_INTEGRATION_MESSAGE, 'info');
+            return;
+          }
           openConnectModal(provider);
         } else if (action === 'disconnect') {
+          if (integrationsNeedAccount()) {
+            showToast(DEMO_INTEGRATION_MESSAGE, 'info');
+            return;
+          }
           handleDisconnect(provider);
         }
       });
@@ -1695,16 +1857,23 @@
     initTheme();
     initAuthUI();
 
-    // Check for existing session
+    // No public API on this host: stay on the auth screen and do not fetch.
+    if (!API_BASE) {
+      showAuthGuidance(AUTH_NOTE_UNCONFIGURED);
+      showAuthScreen();
+      return;
+    }
+
     const result = await checkSession();
+    // A visitor may have opened the demo while the session check was in flight.
+    if (guestMode) return;
     if (result.ok && result.data && result.data.user) {
-      authToken = authToken; // already set if we had one from login
       currentUser = result.data.user;
       onAuthSuccess();
     } else {
-      // No valid session — show auth screen
       authToken = null;
       currentUser = null;
+      if (result.offline) showAuthGuidance(AUTH_NOTE_UNREACHABLE);
       showAuthScreen();
     }
   }
