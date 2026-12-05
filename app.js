@@ -151,14 +151,16 @@
   }
 
   async function registerUser(email, password, displayName, inviteCode) {
+    const body = {
+      email: email,
+      password: password,
+      display_name: displayName,
+    };
+    // The API decides. The bootstrap admin can register once with no code.
+    if (inviteCode) body.invite_code = inviteCode;
     return apiRequest('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({
-        email: email,
-        password: password,
-        display_name: displayName,
-        invite_code: inviteCode,
-      }),
+      body: JSON.stringify(body),
     });
   }
 
@@ -513,10 +515,6 @@
         }
         if (password !== passwordConfirm) {
           showAuthError('registerError', 'Passwords do not match.');
-          return;
-        }
-        if (!inviteCode) {
-          showAuthError('registerError', 'An invite code is required.');
           return;
         }
 
