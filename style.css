@@ -1201,8 +1201,176 @@ html, body {
   border-radius: var(--radius-lg);
   padding: var(--space-5);
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-4);
+}
+
+.automation-card-main {
+  display: flex;
   align-items: center;
   gap: var(--space-4);
+  min-width: 0;
+}
+
+.automation-summary,
+.automation-history {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.automation-card-buttons,
+.automation-editor-actions,
+.location-actions,
+.ha-form-actions,
+.admin-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.automation-editor {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  margin-bottom: var(--space-4);
+  max-width: 720px;
+}
+
+.automation-editor h3 {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  margin-bottom: var(--space-4);
+}
+
+.automation-editor .auth-field {
+  margin-bottom: var(--space-4);
+}
+
+.automation-editor input[type="text"],
+.automation-editor input[type="time"],
+.automation-editor input[type="number"],
+.automation-editor select,
+.location-fields .setting-input,
+.ha-connect-form .setting-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-3);
+}
+
+.weekday-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.weekday-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-2);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.weekday-btn.on {
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+  border-color: var(--color-accent);
+}
+
+.trigger-fields,
+.automation-action-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.7fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
+.automation-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-4);
+}
+
+.automation-check input {
+  width: 18px;
+  height: 18px;
+}
+
+.run-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.run-line .run-error {
+  flex-basis: 100%;
+  color: var(--color-danger);
+}
+
+.location-form {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-divider);
+}
+
+.location-form-desc {
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.location-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-1);
+}
+
+.location-actions {
+  margin-top: var(--space-3);
+}
+
+.location-saved {
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-success);
+}
+
+.ha-help {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.ha-device-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.ha-device-list a {
+  color: var(--color-accent);
+  font-size: var(--text-sm);
 }
 
 .automation-icon {
@@ -1774,6 +1942,14 @@ html, body {
   background: linear-gradient(135deg, #9b59b6, #3498db);
 }
 
+.smart-provider-logo.homeassistant {
+  background: linear-gradient(135deg, #18bcf2, #1f6feb);
+}
+
+.smart-provider-card.homeassistant {
+  grid-column: 1 / -1;
+}
+
 .smart-provider-info {
   flex: 1;
   min-width: 0;
@@ -2073,6 +2249,11 @@ html, body {
 .provider-badge.lifx {
   background: oklch(0.55 0.15 290 / 0.15);
   color: oklch(0.7 0.15 290);
+}
+
+.provider-badge.homeassistant {
+  background: oklch(0.55 0.12 230 / 0.18);
+  color: oklch(0.78 0.1 230);
 }
 
 .device-card .smart-control-row {
@@ -2453,15 +2634,33 @@ html, body {
 @media (max-width: 640px) {
   .admin-invite-row,
   .admin-link-row,
-  .admin-row {
+  .admin-row,
+  .automation-card-main {
     flex-direction: column;
-    align-items: stretch;
+    align-items: flex-start;
+  }
+
+  .trigger-fields,
+  .automation-action-row {
+    grid-template-columns: 1fr;
   }
 
   .btn-admin-primary,
   .btn-danger,
-  .btn-danger-quiet {
+  .btn-danger-quiet,
+  .location-actions .btn-sync-all,
+  .location-actions .btn-admin-primary,
+  .automation-card-buttons .btn-sync-all,
+  .automation-card-buttons .btn-admin-primary,
+  .automation-card-buttons .btn-danger-quiet,
+  .ha-form-actions .btn-admin-primary,
+  .ha-form-actions .btn-connect-provider {
     width: 100%;
+  }
+
+  .section-header {
+    flex-wrap: wrap;
+    gap: var(--space-3);
   }
 
   .home-empty {

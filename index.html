@@ -74,8 +74,10 @@
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                 </button>
               </div>
+              <button type="button" class="auth-inline-link" id="forgotPasswordLink">Forgot password?</button>
             </div>
 
+            <div class="auth-success" id="loginSuccess" role="status"></div>
             <div class="auth-error" id="loginError" role="alert"></div>
 
             <button type="submit" class="auth-submit-btn" id="loginBtn">
@@ -135,6 +137,61 @@
               <span class="btn-text">Create Account</span>
               <span class="btn-spinner"></span>
             </button>
+          </form>
+
+          <!-- Forgot password -->
+          <form class="auth-form" id="forgotForm" style="display: none;" autocomplete="on">
+            <h2>Reset your password</h2>
+            <p class="auth-form-subtitle">Enter the email on your account. We'll send a link if that account exists.</p>
+
+            <div class="auth-field">
+              <label for="forgotEmail">Email</label>
+              <input type="email" id="forgotEmail" name="email" placeholder="you@example.com" required autocomplete="email">
+            </div>
+
+            <div class="auth-success" id="forgotSuccess" role="status"></div>
+            <div class="auth-error" id="forgotError" role="alert"></div>
+
+            <button type="submit" class="auth-submit-btn" id="forgotBtn">
+              <span class="btn-text">Send reset link</span>
+              <span class="btn-spinner"></span>
+            </button>
+            <button type="button" class="auth-inline-link auth-back-link" id="forgotBackBtn">Back to sign in</button>
+          </form>
+
+          <!-- New password from ?reset= -->
+          <form class="auth-form" id="resetForm" style="display: none;" autocomplete="on" novalidate>
+            <h2>Choose a new password</h2>
+            <p class="auth-form-subtitle">At least 8 characters. You'll sign in with it next.</p>
+
+            <div class="auth-field">
+              <label for="resetPassword">New password</label>
+              <div class="password-wrapper">
+                <input type="password" id="resetPassword" name="password" placeholder="At least 8 characters" required autocomplete="new-password" minlength="8">
+                <button type="button" class="password-toggle" aria-label="Show password" tabindex="-1">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="auth-field">
+              <label for="resetPasswordConfirm">Confirm password</label>
+              <div class="password-wrapper">
+                <input type="password" id="resetPasswordConfirm" name="password_confirm" placeholder="Repeat your new password" required autocomplete="new-password" minlength="8">
+                <button type="button" class="password-toggle" aria-label="Show password" tabindex="-1">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="auth-success" id="resetSuccess" role="status"></div>
+            <div class="auth-error" id="resetError" role="alert"></div>
+
+            <button type="submit" class="auth-submit-btn" id="resetBtn">
+              <span class="btn-text">Update password</span>
+              <span class="btn-spinner"></span>
+            </button>
+            <button type="button" class="auth-inline-link auth-back-link" id="resetBackBtn">Back to sign in</button>
           </form>
 
           <div class="auth-demo">
@@ -406,7 +463,10 @@
       <section class="view" id="view-automations">
         <div class="section-header" style="margin-top:0;">
           <h2 class="section-title">Automations</h2>
+          <button type="button" class="btn-admin-primary" id="newAutomationBtn">New automation</button>
         </div>
+        <p class="home-inline-note" id="automationLocationNote" hidden></p>
+        <div id="automationEditor" hidden></div>
         <div class="automation-list" id="automationList">
           <!-- Populated by JS -->
         </div>
@@ -509,7 +569,7 @@
               </button>
             </div>
             <p class="settings-card-desc" id="smartIntegrationsDesc">Connect your smart home devices from trusted manufacturers. API keys are encrypted and stored securely on the server — never in your browser.</p>
-            <p class="guest-integration-note" id="guestIntegrationNote" hidden>Govee and LIFX need a real account and the TwiLight API. In this demo you can still control the sample devices, scenes, automations, and energy charts on this page.</p>
+            <p class="guest-integration-note" id="guestIntegrationNote" hidden>Govee, LIFX, and Home Assistant need a real account and the TwiLight API. In this demo you can still control the sample devices, scenes, automations, and energy charts on this page.</p>
             <div id="smartProvidersGrid" class="smart-providers-grid">
               <!-- Populated by JS -->
             </div>
@@ -557,19 +617,24 @@
               </div>
               <input class="setting-input" type="text" value="Jonah's Home" aria-label="Home name">
             </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Location</div>
-                <div class="setting-desc">Used for weather and automations</div>
+            <form id="locationForm" class="location-form" autocomplete="off">
+              <div class="setting-label">Location</div>
+              <p class="setting-desc location-form-desc">Latitude, longitude, and an IANA time zone. Sunrise and sunset use the coordinates. Clock times follow the time zone, including daylight saving.</p>
+              <div class="location-fields">
+                <label class="admin-field" for="locationLat">Latitude</label>
+                <input class="setting-input" id="locationLat" name="latitude" type="number" inputmode="decimal" step="any" min="-90" max="90" placeholder="30.2672" aria-describedby="locationError">
+                <label class="admin-field" for="locationLng">Longitude</label>
+                <input class="setting-input" id="locationLng" name="longitude" type="number" inputmode="decimal" step="any" min="-180" max="180" placeholder="-97.7431">
+                <label class="admin-field" for="locationTz">Time zone</label>
+                <input class="setting-input" id="locationTz" name="timezone" type="text" placeholder="America/Chicago" spellcheck="false" autocomplete="off" maxlength="64">
               </div>
-              <span class="setting-value">Austin, TX</span>
-            </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Time Zone</div>
+              <div class="location-actions">
+                <button type="button" class="btn-sync-all" id="useMyLocationBtn">Use my location</button>
+                <button type="submit" class="btn-admin-primary" id="saveLocationBtn">Save location</button>
               </div>
-              <span class="setting-value">America/Chicago (CST)</span>
-            </div>
+              <div class="auth-error" id="locationError" role="alert"></div>
+              <p class="location-saved" id="locationSaved" hidden></p>
+            </form>
           </div>
 
           <div class="settings-card">

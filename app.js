@@ -90,7 +90,9 @@
   const AUTH_NOTE_UNREACHABLE =
     "Can't reach the TwiLight server. Try the demo to open the dashboard with sample data.";
   const DEMO_INTEGRATION_MESSAGE =
-    'Govee and LIFX need a real account and the TwiLight API. This demo keeps changes in your browser.';
+    'Govee, LIFX, and Home Assistant need a real account and the TwiLight API. This demo keeps changes in your browser.';
+  const FORGOT_SUCCESS_MESSAGE =
+    'If an account exists for that email, a password reset link has been sent.';
 
   // =============================================
   // AUTH API CALLS
@@ -289,23 +291,63 @@
     }
   }
 
+  function showAuthMessage(containerId, message, kind) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    if (!message) {
+      el.textContent = '';
+      el.classList.remove('visible');
+      return;
+    }
+    el.textContent = message;
+    el.classList.add('visible');
+    if (kind === 'error') el.classList.add('visible');
+  }
+
   function showAuthTab(name) {
     document.querySelectorAll('.auth-tab').forEach(tab => {
       tab.classList.toggle('active', tab.dataset.tab === name);
     });
-    const loginForm = document.getElementById('loginForm');
-    const registerForm = document.getElementById('registerForm');
-    if (loginForm) loginForm.style.display = name === 'login' ? '' : 'none';
-    if (registerForm) registerForm.style.display = name === 'register' ? '' : 'none';
+    const tabs = document.querySelector('.auth-tabs');
+    if (tabs) tabs.hidden = name === 'forgot' || name === 'reset';
+    const panels = {
+      login: 'loginForm',
+      register: 'registerForm',
+      forgot: 'forgotForm',
+      reset: 'resetForm',
+    };
+    Object.keys(panels).forEach(key => {
+      const el = document.getElementById(panels[key]);
+      if (el) el.style.display = key === name ? '' : 'none';
+    });
     hideAuthError('loginError');
     hideAuthError('registerError');
+    hideAuthError('forgotError');
+    hideAuthError('resetError');
+    if (name !== 'login') showAuthMessage('loginSuccess', '');
   }
 
   function applyInviteFromUrl() {
     const code = inviteCodeFromUrl();
     const input = document.getElementById('regInvite');
     if (input && code) input.value = code;
-    if (code) showAuthTab('register');
+    if (code && !hasResetLink()) showAuthTab('register');
+  }
+
+  function hasResetLink() {
+    return new URLSearchParams(location.search).has('reset');
+  }
+
+  function resetTokenFromUrl() {
+    return (new URLSearchParams(location.search).get('reset') || '').trim();
+  }
+
+  function clearResetParam() {
+    const url = new URL(location.href);
+    if (!url.searchParams.has('reset')) return;
+    url.searchParams.delete('reset');
+    const next = url.pathname + url.search + url.hash;
+    history.replaceState(null, '', next);
   }
 
   async function expireSession() {
@@ -365,9 +407,11 @@
     if (registerFormEl) registerFormEl.reset();
     hideAuthError('loginError');
     hideAuthError('registerError');
+    showAuthMessage('loginSuccess', '');
     updatePasswordStrength('');
     showAuthTab('login');
     applyInviteFromUrl();
+    if (hasResetLink()) showAuthTab('reset');
   }
 
   function showAuthError(containerId, message) {
@@ -474,6 +518,7 @@
       loginForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         hideAuthError('loginError');
+        showAuthMessage('loginSuccess', '');
         setButtonLoading('loginBtn', true);
 
         const email = document.getElementById('loginEmail').value.trim();
@@ -544,6 +589,95 @@
 
     const signOutBtn = document.getElementById('signOutBtn');
     if (signOutBtn) signOutBtn.addEventListener('click', leaveSession);
+
+    const forgotLink = document.getElementById('forgotPasswordLink');
+    if (forgotLink) {
+      forgotLink.addEventListener('click', () => {
+        const loginEmail = document.getElementById('loginEmail');
+        const forgotEmail = document.getElementById('forgotEmail');
+        if (forgotEmail && loginEmail && loginEmail.value && !forgotEmail.value) {
+          forgotEmail.value = loginEmail.value;
+        }
+        showAuthMessage('forgotSuccess', '');
+        showAuthTab('forgot');
+      });
+    }
+    const forgotBack = document.getElementById('forgotBackBtn');
+    if (forgotBack) forgotBack.addEventListener('click', () => showAuthTab('login'));
+    const resetBack = document.getElementById('resetBackBtn');
+    if (resetBack) resetBack.addEventListener('click', () => showAuthTab('login'));
+
+    const forgotForm = document.getElementById('forgotForm');
+    if (forgotForm) {
+      forgotForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        hideAuthError('forgotError');
+        showAuthMessage('forgotSuccess', '');
+        const email = document.getElementById('forgotEmail').value.trim();
+        if (!email) {
+          showAuthError('forgotError', 'Email is required.');
+          return;
+        }
+        setButtonLoading('forgotBtn', true);
+        const result = await apiRequest('/auth/forgot', {
+          method: 'POST',
+          body: JSON.stringify({ email: email }),
+        });
+        setButtonLoading('forgotBtn', false);
+        if (guestMode) return;
+        if (result.ok) {
+          showAuthMessage('forgotSuccess', FORGOT_SUCCESS_MESSAGE);
+          return;
+        }
+        if (result.status === 400 || result.status === 429) {
+          showAuthError('forgotError', result.error || 'Request failed');
+          return;
+        }
+        showAuthError('forgotError', result.error || 'Request failed');
+      });
+    }
+
+    const resetForm = document.getElementById('resetForm');
+    if (resetForm) {
+      resetForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        hideAuthError('resetError');
+        showAuthMessage('resetSuccess', '');
+        const password = document.getElementById('resetPassword').value;
+        const confirm = document.getElementById('resetPasswordConfirm').value;
+        if (password.length < 8) {
+          showAuthError('resetError', 'Password must be at least 8 characters');
+          return;
+        }
+        if (password !== confirm) {
+          showAuthError('resetError', 'Passwords do not match.');
+          return;
+        }
+        const token = resetTokenFromUrl();
+        setButtonLoading('resetBtn', true);
+        const result = await apiRequest('/auth/reset', {
+          method: 'POST',
+          body: JSON.stringify({ token: token, password: password }),
+        });
+        setButtonLoading('resetBtn', false);
+        if (guestMode) return;
+        if (!result.ok) {
+          if (result.status === 400 || result.status === 429) {
+            showAuthError('resetError', result.error || 'Request failed');
+          } else {
+            showAuthError('resetError', result.error || 'Request failed');
+          }
+          return;
+        }
+        clearStoredSession();
+        authToken = null;
+        currentUser = null;
+        clearResetParam();
+        resetForm.reset();
+        showAuthTab('login');
+        showAuthMessage('loginSuccess', 'Password updated. Sign in with your new password.');
+      });
+    }
   }
 
   function onAuthSuccess() {
@@ -554,6 +688,10 @@
       homeLoadError = '';
       state.devices = [];
       state.rooms = [];
+      state.automations = [];
+      automationsLoaded = false;
+      homeLocation = null;
+      automationDraft = null;
     }
     updateUserDisplay();
     setSessionChrome();
@@ -629,14 +767,7 @@
         { deviceId: 6, set: { on: true, speed: 'Low' } },
       ]},
     ],
-    automations: [
-      { id: 1, name: 'Sunset Porch Lights', trigger: 'If sunset → Turn on porch lights', icon: 'sunset', enabled: true },
-      { id: 2, name: 'Temperature Guard', trigger: 'If temp > 78°F → Turn on AC', icon: 'thermometer', enabled: true },
-      { id: 3, name: 'Morning Routine', trigger: 'At 7:00 AM → Run "Good Morning" scene', icon: 'clock', enabled: true },
-      { id: 4, name: 'Motion Night Light', trigger: 'If motion detected at night → Dim hallway light', icon: 'motion', enabled: false },
-      { id: 5, name: 'Away Lock', trigger: 'If no motion for 30 min → Lock all doors', icon: 'lock', enabled: true },
-      { id: 6, name: 'Energy Saver', trigger: 'If energy > 5 kWh → Notify and dim lights 20%', icon: 'energy', enabled: true },
-    ],
+    automations: [],
     energyData: {
       daily: {
         labels: ['12am','3am','6am','9am','12pm','3pm','6pm','9pm'],
@@ -678,8 +809,25 @@
   };
 
   function getDeviceIcon(type) {
-    const map = { light: 'bulb', fan: 'fan', thermostat: 'thermo', plug: 'plug', lock: 'lock', speaker: 'speaker' };
+    const map = {
+      light: 'bulb',
+      fan: 'fan',
+      thermostat: 'thermo',
+      climate: 'thermo',
+      plug: 'plug',
+      switch: 'plug',
+      lock: 'lock',
+      speaker: 'speaker',
+      media_player: 'speaker',
+      cover: 'door',
+    };
     return icons[map[type] || 'plug'] || icons.plug;
+  }
+
+  function providerLabel(id) {
+    if (id === 'homeassistant') return 'Home Assistant';
+    if (!id) return '';
+    return id.charAt(0).toUpperCase() + id.slice(1);
   }
 
   function getRoomIcon(iconName) {
@@ -794,7 +942,10 @@
       case 'rooms': renderRoomsView(); break;
       case 'devices': renderDevicesView(); break;
       case 'scenes': renderScenesView(); break;
-      case 'automations': renderAutomationsView(); break;
+      case 'automations':
+        if (!guestMode && !automationsLoaded) loadAutomations();
+        else renderAutomationsView();
+        break;
       case 'energy': renderEnergyView(); break;
       case 'settings': renderSettingsView(); break;
       case 'admin': loadAdminLists(); break;
@@ -955,7 +1106,9 @@
     const name = escapeHtml(d.name);
     let controls = '';
 
-    if (d.source !== 'smart' && d.type === 'fan') {
+    if (d.provider === 'homeassistant') {
+      controls = renderHaControls(d, key, name);
+    } else if (d.source !== 'smart' && d.type === 'fan') {
       const speeds = ['Low', 'Med', 'High'];
       controls = `
         <div class="device-controls">
@@ -1016,9 +1169,8 @@
 
     let provider = '';
     if (d.provider) {
-      const providerClass = d.provider === 'govee' || d.provider === 'lifx' ? d.provider : 'other';
-      const providerLabel = escapeHtml(d.provider.charAt(0).toUpperCase() + d.provider.slice(1));
-      provider = `<div class="provider-badge ${providerClass}">${providerLabel}</div>`;
+      const providerClass = d.provider === 'govee' || d.provider === 'lifx' || d.provider === 'homeassistant' ? d.provider : 'other';
+      provider = `<div class="provider-badge ${providerClass}">${escapeHtml(providerLabel(d.provider))}</div>`;
     }
 
     return `
@@ -1036,8 +1188,135 @@
       </div>`;
   }
 
+  function haActions(d) {
+    const listed = d.capabilities && Array.isArray(d.capabilities.actions) ? d.capabilities.actions : null;
+    if (listed && listed.length) return listed;
+    const fallback = {
+      light: ['turn_on', 'turn_off', 'toggle', 'set_brightness', 'set_color', 'set_color_temp'],
+      switch: ['turn_on', 'turn_off', 'toggle'],
+      fan: ['turn_on', 'turn_off', 'toggle', 'set_brightness'],
+      climate: ['turn_on', 'turn_off', 'set_temperature', 'set_hvac_mode'],
+      lock: ['lock', 'unlock', 'turn_on', 'turn_off'],
+      cover: ['open', 'close', 'stop', 'turn_on', 'turn_off', 'set_position'],
+      media_player: ['turn_on', 'turn_off', 'toggle', 'play', 'pause', 'set_volume'],
+    };
+    return fallback[d.type] || ['turn_on', 'turn_off'];
+  }
+
+  function renderHaControls(d, key, name) {
+    const actions = haActions(d);
+    const caps = d.capabilities || {};
+    let html = '';
+
+    if (d.type === 'light' || (d.type === 'fan' && actions.indexOf('set_brightness') !== -1)) {
+      const label = d.type === 'fan' ? 'Speed' : 'Brightness';
+      html += `
+        <div class="slider-control">
+          <label>${label}</label>
+          <input type="range" min="0" max="100" value="${Number(d.brightness) || 0}" data-device-key="${key}" data-prop="brightness" aria-label="${label} for ${name}">
+          <span class="slider-value">${Number(d.brightness) || 0}%</span>
+        </div>`;
+    }
+
+    if (d.type === 'light' && actions.indexOf('set_color_temp') !== -1) {
+      const minK = Number(caps.min_color_temp_kelvin) || 2000;
+      const maxK = Number(caps.max_color_temp_kelvin) || 6500;
+      const current = Number(d.colorTemp) > 0 ? Number(d.colorTemp) : Math.round((minK + maxK) / 2);
+      html += `
+        <div class="slider-control">
+          <label>Color temperature</label>
+          <input type="range" min="${minK}" max="${maxK}" value="${current}" data-device-key="${key}" data-prop="colorTemp" aria-label="Color temperature for ${name}">
+          <span class="slider-value">${current}K</span>
+        </div>`;
+    }
+
+    if (d.type === 'light' && actions.indexOf('set_color') !== -1) {
+      const rgb = Array.isArray(caps.rgb_color) ? caps.rgb_color : [255, 214, 170];
+      const hex = '#' + rgb.map(n => {
+        const v = Math.max(0, Math.min(255, Number(n) || 0));
+        return v.toString(16).padStart(2, '0');
+      }).join('');
+      html += `
+        <div class="slider-control">
+          <label for="color-${key}">Color</label>
+          <input type="color" id="color-${key}" value="${hex}" data-device-key="${key}" data-prop="color" aria-label="Color for ${name}">
+        </div>`;
+    }
+
+    if (d.type === 'climate') {
+      const temp = caps.temperature == null ? 72 : caps.temperature;
+      const modes = Array.isArray(caps.hvac_modes) ? caps.hvac_modes : [];
+      const currentMode = caps.hvac_mode || caps.state || '';
+      html += `
+        <div class="thermostat-control">
+          <button class="temp-btn" data-device-key="${key}" data-ha-action="set_temperature" data-temp-dir="down" aria-label="Decrease temperature">−</button>
+          <div class="temp-display">${escapeHtml(temp)}°</div>
+          <button class="temp-btn" data-device-key="${key}" data-ha-action="set_temperature" data-temp-dir="up" aria-label="Increase temperature">+</button>
+        </div>
+        <div class="mode-selector">
+          ${modes.map(m => `<button type="button" class="mode-btn${m === currentMode ? ' active' : ''}" data-device-key="${key}" data-ha-action="set_hvac_mode" data-hvac="${escapeHtml(m)}">${escapeHtml(m)}</button>`).join('')}
+        </div>`;
+    }
+
+    if (d.type === 'lock') {
+      const locked = !!d.on;
+      html += `
+        <div class="lock-status ${locked ? 'locked' : 'unlocked'}" data-device-key="${key}">
+          ${locked ? icons.lock : icons.unlock}
+          <span>${locked ? 'Locked' : 'Unlocked'}</span>
+        </div>`;
+    }
+
+    if (d.type === 'cover') {
+      const position = caps.current_position == null ? (d.on ? 100 : 0) : Number(caps.current_position);
+      html += `
+        <div class="smart-control-row">
+          <button type="button" class="smart-control-btn" data-device-key="${key}" data-ha-action="open">Open</button>
+          <button type="button" class="smart-control-btn" data-device-key="${key}" data-ha-action="stop">Stop</button>
+          <button type="button" class="smart-control-btn" data-device-key="${key}" data-ha-action="close">Close</button>
+        </div>
+        <div class="slider-control">
+          <label>Position</label>
+          <input type="range" min="0" max="100" value="${position}" data-device-key="${key}" data-prop="position" aria-label="Position for ${name}">
+          <span class="slider-value">${position}%</span>
+        </div>`;
+    }
+
+    if (d.type === 'media_player') {
+      const volume = Math.round((Number(caps.volume_level) || 0) * 100);
+      html += `
+        <div class="smart-control-row">
+          <button type="button" class="smart-control-btn" data-device-key="${key}" data-ha-action="play">Play</button>
+          <button type="button" class="smart-control-btn" data-device-key="${key}" data-ha-action="pause">Pause</button>
+        </div>
+        <div class="slider-control">
+          <label>Volume</label>
+          <input type="range" min="0" max="100" value="${volume}" data-device-key="${key}" data-prop="volume" aria-label="Volume for ${name}">
+          <span class="slider-value">${volume}%</span>
+        </div>`;
+    }
+
+    if (!html) return '';
+    return `<div class="device-controls">${html}</div>`;
+  }
+
   function getStatusText(d) {
     if (d.online === false) return 'Offline';
+    if (d.provider === 'homeassistant') {
+      const caps = d.capabilities || {};
+      if (d.type === 'lock') return d.on ? 'Locked' : 'Unlocked';
+      if (d.type === 'cover') {
+        if (!d.on) return 'Closed';
+        return caps.current_position == null ? 'Open' : 'Open · ' + caps.current_position + '%';
+      }
+      if (d.type === 'climate') {
+        const mode = caps.hvac_mode || caps.state || '';
+        return (caps.temperature == null ? '' : caps.temperature + '° · ') + mode;
+      }
+      if (d.type === 'media_player') return caps.state || (d.on ? 'On' : 'Off');
+      if (d.type === 'fan') return d.on ? 'On · ' + (d.brightness || 0) + '%' : 'Off';
+      if (d.type === 'switch') return d.on ? 'On' : 'Off';
+    }
     if (!d.on) return 'Off';
     switch (d.type) {
       case 'light': return 'On · ' + (d.brightness || 0) + '%';
@@ -1098,6 +1377,18 @@
         e.stopPropagation();
         const device = findDeviceByKey(btn.dataset.deviceKey);
         if (!device) return;
+        if (btn.dataset.haAction === 'set_temperature') {
+          const current = device.capabilities && device.capabilities.temperature != null
+            ? Number(device.capabilities.temperature) : 72;
+          const next = btn.dataset.tempDir === 'up' ? current + 1 : current - 1;
+          updateDevice(device, {
+            smartAction: 'set_temperature',
+            smartValue: next,
+            capabilities: { temperature: next },
+            on: true,
+          });
+          return;
+        }
         const next = btn.dataset.tempDir === 'up' ? Number(device.temp) + 1 : Number(device.temp) - 1;
         updateDevice(device, { temp: next });
       });
@@ -1117,9 +1408,84 @@
         const card = lockEl.closest('.device-card');
         if (!card) return;
         const device = findDeviceByKey(card.dataset.deviceKey);
-        if (device && device.type === 'lock') updateDevice(device, { locked: !device.locked });
+        if (!device || device.type !== 'lock') return;
+        if (device.provider === 'homeassistant') updateDevice(device, { on: !device.on });
+        else updateDevice(device, { locked: !device.locked });
       });
       lockEl.style.cursor = 'pointer';
+    });
+
+    container.querySelectorAll('input[type="range"][data-prop="colorTemp"], input[type="range"][data-prop="position"], input[type="range"][data-prop="volume"]').forEach(slider => {
+      slider.addEventListener('input', () => {
+        const suffix = slider.dataset.prop === 'colorTemp' ? 'K' : '%';
+        const valueEl = slider.parentElement.querySelector('.slider-value');
+        if (valueEl) valueEl.textContent = slider.value + suffix;
+      });
+      slider.addEventListener('change', () => {
+        const device = findDeviceByKey(slider.dataset.deviceKey);
+        if (!device) return;
+        const number = parseInt(slider.value, 10);
+        if (slider.dataset.prop === 'colorTemp') {
+          updateDevice(device, { colorTemp: number, on: true }, { render: false });
+        } else if (slider.dataset.prop === 'position') {
+          updateDevice(device, {
+            smartAction: 'set_position',
+            smartValue: number,
+            capabilities: { current_position: number },
+            on: number > 0,
+          }, { render: false });
+        } else if (slider.dataset.prop === 'volume') {
+          updateDevice(device, {
+            smartAction: 'set_volume',
+            smartValue: number,
+            capabilities: { volume_level: number / 100 },
+          }, { render: false });
+        }
+      });
+    });
+
+    container.querySelectorAll('input[type="color"][data-prop="color"]').forEach(input => {
+      input.addEventListener('click', (e) => e.stopPropagation());
+      input.addEventListener('change', () => {
+        const device = findDeviceByKey(input.dataset.deviceKey);
+        if (!device) return;
+        const hex = input.value;
+        const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+        updateDevice(device, {
+          smartAction: 'set_color',
+          smartValue: hex,
+          capabilities: { rgb_color: rgb },
+          on: true,
+        });
+      });
+    });
+
+    container.querySelectorAll('[data-ha-action]').forEach(btn => {
+      if (btn.dataset.haAction === 'set_temperature') return;
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const device = findDeviceByKey(btn.dataset.deviceKey);
+        if (!device) return;
+        const action = btn.dataset.haAction;
+        if (action === 'set_hvac_mode') {
+          const mode = btn.dataset.hvac;
+          updateDevice(device, {
+            smartAction: 'set_hvac_mode',
+            smartValue: mode,
+            capabilities: { hvac_mode: mode, state: mode },
+            on: mode !== 'off',
+          });
+          return;
+        }
+        const patch = { smartAction: action };
+        if (action === 'open' || action === 'play') patch.on = true;
+        if (action === 'close') {
+          patch.on = false;
+          patch.capabilities = { current_position: 0 };
+        }
+        if (action === 'pause') patch.on = true;
+        updateDevice(device, patch);
+      });
     });
 
     container.querySelectorAll('[data-favorite-key]').forEach(btn => {
@@ -1303,8 +1669,15 @@
   function renderFilterBar() {
     const container = document.getElementById('filterBar');
     if (!container) return;
-    const types = ['all', 'light', 'fan', 'thermostat', 'plug', 'lock', 'speaker'];
-    const labels = { all: 'All', light: 'Lights', fan: 'Fans', thermostat: 'Thermostat', plug: 'Plugs', lock: 'Locks', speaker: 'Speakers' };
+    const labels = {
+      all: 'All', light: 'Lights', switch: 'Switches', fan: 'Fans', climate: 'Climate',
+      thermostat: 'Thermostat', plug: 'Plugs', lock: 'Locks', cover: 'Covers',
+      media_player: 'Media', speaker: 'Speakers',
+    };
+    const order = ['all', 'light', 'switch', 'fan', 'climate', 'thermostat', 'plug', 'lock', 'cover', 'media_player', 'speaker'];
+    const present = { all: true };
+    state.devices.forEach(d => { present[d.type] = true; });
+    const types = order.filter(t => present[t]);
 
     // Room filters
     const rooms = ['all', ...state.rooms.map(r => r.name)];
@@ -1375,30 +1748,499 @@
   }
 
   // =============================================
-  // RENDER: AUTOMATIONS VIEW
+  // AUTOMATIONS (server-backed; demo stays in this tab)
   // =============================================
-  function renderAutomationsView() {
+  const WEEKDAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
+  const WEEKDAY_LABELS = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+  let homeLocation = null;
+  let automationDraft = null;
+  let automationEditorKey = 0;
+  let automationsLoaded = false;
+  let demoAutomationSeq = 10;
+
+  function demoAutomations() {
+    const runs = [{
+      id: 10,
+      automation_id: 1,
+      status: 'ok',
+      error: null,
+      occurrence: 'sun:America/Chicago:2026-12-04:sunset:0',
+      source: 'schedule',
+      started_at: '2026-12-05 00:12:01',
+      finished_at: '2026-12-05 00:12:02',
+    }];
+    return [
+      {
+        id: 1,
+        name: 'Sunset lights',
+        enabled: true,
+        trigger: { type: 'sun', event: 'sunset', offset_minutes: 0, days: WEEKDAYS.slice() },
+        actions: [{ device_id: 1, smart_device_id: null, command: 'on', value: null, scene_id: null }],
+        last_run: runs[0],
+        _runs: runs.slice(),
+      },
+      {
+        id: 2,
+        name: 'Morning kitchen',
+        enabled: true,
+        trigger: { type: 'time', time: '07:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] },
+        actions: [
+          { device_id: 9, smart_device_id: null, command: 'on', value: null, scene_id: null },
+          { device_id: 9, smart_device_id: null, command: 'brightness', value: 80, scene_id: null },
+        ],
+        last_run: null,
+        _runs: [],
+      },
+      {
+        id: 3,
+        name: 'Weeknight dim',
+        enabled: false,
+        trigger: { type: 'time', time: '21:30', days: ['sun', 'mon', 'tue', 'wed', 'thu'] },
+        actions: [{ device_id: 1, smart_device_id: null, command: 'brightness', value: 25, scene_id: null }],
+        last_run: null,
+        _runs: [],
+      },
+    ];
+  }
+
+  function browserTimeZone() {
+    try {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (zone) return zone;
+    } catch (_) {
+      // Intl can be missing in very old browsers.
+    }
+    return 'UTC';
+  }
+
+  function describeTrigger(trigger) {
+    if (!trigger) return '';
+    const days = (trigger.days || []).map(day => WEEKDAY_LABELS[day] || day).join(', ');
+    if (trigger.type === 'sun') {
+      const offset = Number(trigger.offset_minutes) || 0;
+      const event = trigger.event === 'sunrise' ? 'Sunrise' : 'Sunset';
+      const shift = offset === 0 ? '' : (offset > 0 ? ' +' + offset + ' min' : ' ' + offset + ' min');
+      return event + shift + (days ? ' · ' + days : '');
+    }
+    return 'At ' + (trigger.time || '') + (days ? ' · ' + days : '');
+  }
+
+  function describeAction(action) {
+    const key = action.smart_device_id != null ? 'smart:' + action.smart_device_id : 'local:' + action.device_id;
+    const device = findDeviceByKey(key);
+    const name = device ? device.name : (action.smart_device_id != null ? 'Smart device' : 'Device');
+    let command = action.command || '';
+    if (action.value != null && (command === 'brightness' || command === 'color_temp')) {
+      command += ' ' + action.value + (command === 'brightness' ? '%' : 'K');
+    }
+    return name + ' · ' + command;
+  }
+
+  function commandsForDevice(device) {
+    if (!device) return ['on', 'off', 'brightness', 'color_temp'];
+    if (device.source !== 'smart') return ['on', 'off', 'brightness', 'color_temp', 'toggle'];
+    if (device.provider === 'govee') return ['on', 'off', 'brightness', 'color_temp'];
+    if (device.provider === 'lifx') return ['on', 'off', 'brightness', 'color_temp', 'toggle'];
+    if (device.provider === 'homeassistant') {
+      const actions = haActions(device);
+      const commands = [];
+      if (actions.indexOf('turn_on') !== -1) commands.push('on');
+      if (actions.indexOf('turn_off') !== -1) commands.push('off');
+      if (actions.indexOf('set_brightness') !== -1) commands.push('brightness');
+      if (actions.indexOf('set_color_temp') !== -1) commands.push('color_temp');
+      if (actions.indexOf('toggle') !== -1) commands.push('toggle');
+      return commands.length ? commands : ['on', 'off'];
+    }
+    return ['on', 'off', 'brightness', 'color_temp'];
+  }
+
+  function deviceOptionLabel(device) {
+    const source = device.source === 'smart' ? providerLabel(device.provider || 'smart') : 'Local';
+    return source + ' · ' + device.name;
+  }
+
+  function automationIcon(auto) {
+    if (auto.trigger && auto.trigger.type === 'sun') return icons.sunset;
+    return icons.clock;
+  }
+
+  function blankAutomation() {
+    return {
+      id: null,
+      name: '',
+      enabled: true,
+      trigger: { type: 'time', time: '19:00', days: WEEKDAYS.slice() },
+      actions: [{ device_key: '', command: 'on', value: '' }],
+    };
+  }
+
+  function draftFromAutomation(auto) {
+    const trigger = Object.assign({ days: WEEKDAYS.slice() }, auto.trigger || {});
+    return {
+      id: auto.id,
+      name: auto.name || '',
+      enabled: !!auto.enabled,
+      trigger: trigger,
+      actions: (auto.actions || []).map(action => ({
+        device_key: action.smart_device_id != null ? 'smart:' + action.smart_device_id : 'local:' + action.device_id,
+        command: action.command || 'on',
+        value: action.value == null ? '' : String(action.value),
+      })),
+    };
+  }
+
+  function readAutomationDraft(form) {
+    const name = form.querySelector('[data-field="name"]').value;
+    const enabled = form.querySelector('[data-field="enabled"]').checked;
+    const type = form.querySelector('[data-field="trigger-type"]').value;
+    const days = [];
+    form.querySelectorAll('[data-day].on').forEach(btn => days.push(btn.dataset.day));
+    const ordered = WEEKDAYS.filter(day => days.indexOf(day) !== -1);
+    const trigger = { type: type, days: ordered };
+    if (type === 'sun') {
+      trigger.event = form.querySelector('[data-field="event"]').value;
+      const offset = form.querySelector('[data-field="offset"]').value.trim();
+      trigger.offset_minutes = offset === '' ? 0 : Number(offset);
+    } else {
+      trigger.time = (form.querySelector('[data-field="time"]').value || '').slice(0, 5);
+    }
+    const actions = [];
+    form.querySelectorAll('[data-action-row]').forEach(row => {
+      actions.push({
+        device_key: row.querySelector('[data-field="device"]').value,
+        command: row.querySelector('[data-field="command"]').value,
+        value: row.querySelector('[data-field="value"]').value,
+      });
+    });
+    return { id: automationDraft ? automationDraft.id : null, name: name, enabled: enabled, trigger: trigger, actions: actions };
+  }
+
+  function automationRequestBody(draft) {
+    const actions = draft.actions.map(action => {
+      const device = findDeviceByKey(action.device_key);
+      const body = { command: action.command };
+      if (device && device.source === 'smart') body.smart_device_id = device.id;
+      else if (device) body.device_id = device.id;
+      else if (String(action.device_key).indexOf('smart:') === 0) body.smart_device_id = Number(action.device_key.slice(6));
+      else body.device_id = Number(String(action.device_key).replace('local:', ''));
+      if (action.command === 'brightness' || action.command === 'color_temp') {
+        body.value = Number(action.value);
+      }
+      return body;
+    });
+    const trigger = { type: draft.trigger.type, days: draft.trigger.days };
+    if (draft.trigger.type === 'sun') {
+      trigger.event = draft.trigger.event;
+      trigger.offset_minutes = Number(draft.trigger.offset_minutes) || 0;
+    } else {
+      trigger.time = draft.trigger.time;
+    }
+    return {
+      name: String(draft.name || '').trim(),
+      enabled: !!draft.enabled,
+      trigger: trigger,
+      actions: actions,
+    };
+  }
+
+  function validateAutomationDraft(draft) {
+    if (!String(draft.name || '').trim()) return 'Name is required';
+    if (String(draft.name).trim().length > 100) return 'Name too long (max 100 chars)';
+    if (!draft.trigger.days.length) return 'Pick at least one day';
+    if (draft.trigger.type === 'time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.trigger.time || '')) {
+      return 'time must be HH:MM in 24-hour form';
+    }
+    if (draft.trigger.type === 'sun' && draft.trigger.event !== 'sunrise' && draft.trigger.event !== 'sunset') {
+      return "event must be 'sunrise' or 'sunset'";
+    }
+    if (draft.trigger.type === 'sun') {
+      const offset = Number(draft.trigger.offset_minutes);
+      if (!Number.isInteger(offset) || offset < -720 || offset > 720) {
+        return 'offset_minutes must be an integer from -720 to 720';
+      }
+    }
+    if (!draft.actions.length) return 'At least one action is required';
+    if (draft.actions.length > 20) return 'Too many actions (max 20)';
+    for (let i = 0; i < draft.actions.length; i++) {
+      const action = draft.actions[i];
+      if (!action.device_key || !findDeviceByKey(action.device_key)) return 'action ' + (i + 1) + ': pick a device';
+      if (action.command === 'brightness' || action.command === 'color_temp') {
+        if (!/^-?\d+$/.test(String(action.value).trim())) {
+          return 'action ' + (i + 1) + ': ' + action.command + ' needs a whole number';
+        }
+      }
+      if (action.command === 'brightness') {
+        const value = Number(action.value);
+        if (value < 0 || value > 100) return 'action ' + (i + 1) + ': brightness must be from 0 to 100';
+      }
+    }
+    return '';
+  }
+
+  function showAutomationError(message) {
+    const el = document.getElementById('automationFormError');
+    if (!el) return;
+    if (!message) {
+      el.textContent = '';
+      el.classList.remove('visible');
+      return;
+    }
+    el.textContent = message;
+    el.classList.add('visible');
+  }
+
+  function renderAutomationEditor() {
+    const el = document.getElementById('automationEditor');
+    if (!el) return;
+    if (!automationDraft) {
+      el.hidden = true;
+      el.innerHTML = '';
+      delete el.dataset.key;
+      return;
+    }
+    const key = String(automationEditorKey);
+    if (el.dataset.key === key && el.childElementCount) {
+      el.hidden = false;
+      return;
+    }
+    const draft = automationDraft;
+    const trigger = draft.trigger || { type: 'time', time: '19:00', days: WEEKDAYS.slice() };
+    const deviceOptions = state.devices.map(device =>
+      `<option value="${escapeHtml(device.key)}">${escapeHtml(deviceOptionLabel(device))}</option>`
+    ).join('');
+    const actionRows = (draft.actions.length ? draft.actions : [{ device_key: '', command: 'on', value: '' }]).map((action, index) => {
+      const device = findDeviceByKey(action.device_key);
+      const commands = commandsForDevice(device);
+      const selected = commands.indexOf(action.command) === -1 ? commands[0] : action.command;
+      const needsValue = selected === 'brightness' || selected === 'color_temp';
+      return `
+        <div class="automation-action-row" data-action-row>
+          <select class="setting-input" data-field="device" aria-label="Device for action ${index + 1}">
+            <option value="">Choose a device</option>
+            ${deviceOptions.replace('value="' + escapeHtml(action.device_key) + '"', 'value="' + escapeHtml(action.device_key) + '" selected')}
+          </select>
+          <select class="setting-input" data-field="command" aria-label="Command for action ${index + 1}">
+            ${commands.map(command => `<option value="${command}"${command === selected ? ' selected' : ''}>${command}</option>`).join('')}
+          </select>
+          <input class="setting-input" data-field="value" type="number" inputmode="numeric" placeholder="${selected === 'color_temp' ? 'Kelvin' : '0–100'}" value="${escapeHtml(action.value)}" aria-label="Value for action ${index + 1}" ${needsValue ? '' : 'hidden'}>
+          <button type="button" class="btn-danger-quiet" data-remove-action>Remove</button>
+        </div>`;
+    }).join('');
+
+    el.hidden = false;
+    el.dataset.key = key;
+    el.innerHTML = `
+      <form class="automation-editor" id="automationForm" autocomplete="off">
+        <h3>${draft.id == null ? 'New automation' : 'Edit automation'}</h3>
+        <div class="auth-field">
+          <label for="automationName">Name</label>
+          <input id="automationName" data-field="name" type="text" maxlength="100" required value="${escapeHtml(draft.name)}" placeholder="Evening lights">
+        </div>
+        <label class="automation-check">
+          <input data-field="enabled" type="checkbox" ${draft.enabled ? 'checked' : ''}>
+          Enabled
+        </label>
+        <div class="auth-field">
+          <label for="automationTrigger">Trigger</label>
+          <select id="automationTrigger" data-field="trigger-type">
+            <option value="time"${trigger.type !== 'sun' ? ' selected' : ''}>Clock time</option>
+            <option value="sun"${trigger.type === 'sun' ? ' selected' : ''}>Sunrise or sunset</option>
+          </select>
+        </div>
+        <div class="trigger-fields" data-time-fields ${trigger.type === 'sun' ? 'hidden' : ''}>
+          <input data-field="time" type="time" value="${escapeHtml(trigger.time || '19:00')}" aria-label="Time">
+        </div>
+        <div class="trigger-fields" data-sun-fields ${trigger.type === 'sun' ? '' : 'hidden'}>
+          <select data-field="event" aria-label="Sun event">
+            <option value="sunrise"${trigger.event === 'sunrise' ? ' selected' : ''}>Sunrise</option>
+            <option value="sunset"${trigger.event !== 'sunrise' ? ' selected' : ''}>Sunset</option>
+          </select>
+          <input data-field="offset" type="number" inputmode="numeric" min="-720" max="720" step="1" value="${escapeHtml(trigger.offset_minutes == null ? 0 : trigger.offset_minutes)}" aria-label="Offset in minutes">
+        </div>
+        <div class="auth-field">
+          <span class="admin-field">Days</span>
+          <div class="weekday-picker" role="group" aria-label="Days">
+            ${WEEKDAYS.map(day => {
+              const on = (trigger.days || []).indexOf(day) !== -1;
+              return `<button type="button" class="weekday-btn${on ? ' on' : ''}" data-day="${day}" aria-pressed="${on ? 'true' : 'false'}">${WEEKDAY_LABELS[day]}</button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="auth-field">
+          <span class="admin-field">Actions</span>
+          <div id="automationActionRows">${actionRows}</div>
+          <button type="button" class="btn-sync-all" id="addAutomationAction">Add action</button>
+        </div>
+        <div class="auth-error" id="automationFormError" role="alert"></div>
+        <div class="automation-editor-actions">
+          <button type="submit" class="btn-admin-primary" id="saveAutomationBtn">Save</button>
+          <button type="button" class="btn-sync-all" id="cancelAutomationBtn">Cancel</button>
+        </div>
+      </form>`;
+    bindAutomationEditor(el);
+  }
+
+  function syncActionValueField(row) {
+    const command = row.querySelector('[data-field="command"]').value;
+    const value = row.querySelector('[data-field="value"]');
+    const needs = command === 'brightness' || command === 'color_temp';
+    value.hidden = !needs;
+    value.placeholder = command === 'color_temp' ? 'Kelvin' : '0–100';
+  }
+
+  function refreshActionCommands(row) {
+    const key = row.querySelector('[data-field="device"]').value;
+    const device = findDeviceByKey(key);
+    const select = row.querySelector('[data-field="command"]');
+    const previous = select.value;
+    const commands = commandsForDevice(device);
+    select.innerHTML = commands.map(command => `<option value="${command}">${command}</option>`).join('');
+    select.value = commands.indexOf(previous) === -1 ? commands[0] : previous;
+    syncActionValueField(row);
+  }
+
+  function bindAutomationEditor(root) {
+    const form = root.querySelector('#automationForm');
+    if (!form) return;
+    form.querySelectorAll('[data-day]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const on = !btn.classList.contains('on');
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    });
+    const typeSelect = form.querySelector('[data-field="trigger-type"]');
+    typeSelect.addEventListener('change', () => {
+      const sun = typeSelect.value === 'sun';
+      form.querySelector('[data-time-fields]').hidden = sun;
+      form.querySelector('[data-sun-fields]').hidden = !sun;
+    });
+    form.querySelectorAll('[data-action-row]').forEach(row => {
+      row.querySelector('[data-field="device"]').addEventListener('change', () => refreshActionCommands(row));
+      row.querySelector('[data-field="command"]').addEventListener('change', () => syncActionValueField(row));
+      const remove = row.querySelector('[data-remove-action]');
+      remove.addEventListener('click', () => {
+        if (form.querySelectorAll('[data-action-row]').length <= 1) {
+          showAutomationError('At least one action is required');
+          return;
+        }
+        row.remove();
+      });
+    });
+    const addBtn = form.querySelector('#addAutomationAction');
+    addBtn.addEventListener('click', () => {
+      if (form.querySelectorAll('[data-action-row]').length >= 20) {
+        showAutomationError('Too many actions (max 20)');
+        return;
+      }
+      automationDraft = readAutomationDraft(form);
+      automationDraft.actions.push({ device_key: '', command: 'on', value: '' });
+      automationEditorKey += 1;
+      renderAutomationEditor();
+    });
+    form.querySelector('#cancelAutomationBtn').addEventListener('click', () => {
+      automationDraft = null;
+      renderAutomationsView();
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      saveAutomationFromForm(form);
+    });
+  }
+
+  async function saveAutomationFromForm(form) {
+    const draft = readAutomationDraft(form);
+    const problem = validateAutomationDraft(draft);
+    if (problem) {
+      showAutomationError(problem);
+      return;
+    }
+    const body = automationRequestBody(draft);
+    if (guestMode) {
+      if (draft.id == null) {
+        demoAutomationSeq += 1;
+        state.automations.push({
+          id: demoAutomationSeq,
+          name: body.name,
+          enabled: body.enabled,
+          trigger: body.trigger,
+          actions: body.actions.map(action => Object.assign({ scene_id: null, value: null }, action)),
+          last_run: null,
+          _runs: [],
+        });
+      } else {
+        const existing = state.automations.find(item => item.id === draft.id);
+        if (existing) {
+          existing.name = body.name;
+          existing.enabled = body.enabled;
+          existing.trigger = body.trigger;
+          existing.actions = body.actions.map(action => Object.assign({ scene_id: null, value: null }, action));
+        }
+      }
+      automationDraft = null;
+      showToast('Saved in this demo. Nothing was sent to a server.', 'info');
+      renderAutomationsView();
+      return;
+    }
+    setButtonLoading('saveAutomationBtn', true);
+    const path = draft.id == null ? '/automations' : '/automations/' + encodeURIComponent(draft.id);
+    const result = await apiRequest(path, {
+      method: draft.id == null ? 'POST' : 'PUT',
+      body: JSON.stringify(body),
+    });
+    setButtonLoading('saveAutomationBtn', false);
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      showAutomationError(result.error || 'Could not save that automation.');
+      return;
+    }
+    automationDraft = null;
+    showToast(draft.id == null ? 'Automation created' : 'Automation saved', 'success');
+    await loadAutomations();
+  }
+
+  function renderAutomationList() {
     const container = document.getElementById('automationList');
     if (!container) return;
-    container.innerHTML = state.automations.map(auto => `
-      <div class="automation-card">
-        <div class="automation-icon">${icons[auto.icon] || icons.energy}</div>
-        <div class="automation-info">
-          <div class="automation-name">${auto.name}</div>
-          <div class="automation-trigger">${auto.trigger}</div>
-        </div>
-        <div class="toggle-switch${auto.enabled ? ' on' : ''}" data-automation="${auto.id}" role="switch" aria-checked="${auto.enabled}" aria-label="Toggle ${auto.name}" tabindex="0"></div>
-      </div>`
-    ).join('');
+    if (!state.automations.length) {
+      container.innerHTML = '<p class="home-inline-note">No automations yet. Create one to turn devices on at a time, or at sunrise and sunset.</p>';
+      return;
+    }
+    container.innerHTML = state.automations.map(auto => {
+      const actions = (auto.actions || []).map(describeAction).join('<br>');
+      const last = auto.last_run
+        ? `<div class="automation-summary">Last run · ${escapeHtml(runStatusLabel(auto.last_run.status))}${auto.last_run.finished_at ? ' · ' + escapeHtml(formatWhen(auto.last_run.finished_at)) : ''}</div>`
+        : '<div class="automation-summary">No runs yet</div>';
+      return `
+        <article class="automation-card">
+          <div class="automation-card-main">
+            <div class="automation-icon">${automationIcon(auto)}</div>
+            <div class="automation-info">
+              <div class="automation-name">${escapeHtml(auto.name)}</div>
+              <div class="automation-trigger">${escapeHtml(describeTrigger(auto.trigger))}</div>
+            </div>
+            <div class="toggle-switch${auto.enabled ? ' on' : ''}" data-automation="${escapeHtml(auto.id)}" role="switch" aria-checked="${auto.enabled ? 'true' : 'false'}" aria-label="Enable ${escapeHtml(auto.name)}" tabindex="0"></div>
+          </div>
+          <div class="automation-summary">${actions}</div>
+          ${last}
+          <div class="automation-card-buttons">
+            <button type="button" class="btn-sync-all" data-edit-automation="${escapeHtml(auto.id)}">Edit</button>
+            <button type="button" class="btn-sync-all" data-run-automation="${escapeHtml(auto.id)}">Run now</button>
+            <button type="button" class="btn-sync-all" data-history-automation="${escapeHtml(auto.id)}" aria-expanded="false">History</button>
+            <button type="button" class="btn-danger-quiet" data-delete-automation="${escapeHtml(auto.id)}">Delete</button>
+          </div>
+          <div class="automation-history" data-history-panel="${escapeHtml(auto.id)}" hidden></div>
+        </article>`;
+    }).join('');
 
     container.querySelectorAll('.toggle-switch[data-automation]').forEach(toggle => {
       toggle.addEventListener('click', () => {
-        const id = parseInt(toggle.dataset.automation);
-        const auto = state.automations.find(a => a.id === id);
-        if (auto) {
-          auto.enabled = !auto.enabled;
-          renderAutomationsView();
-        }
+        const auto = state.automations.find(item => String(item.id) === toggle.dataset.automation);
+        if (auto) setAutomationEnabled(auto, !auto.enabled);
       });
       toggle.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -1406,6 +2248,233 @@
           toggle.click();
         }
       });
+    });
+    container.querySelectorAll('[data-edit-automation]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const auto = state.automations.find(item => String(item.id) === btn.dataset.editAutomation);
+        if (!auto) return;
+        automationDraft = draftFromAutomation(auto);
+        automationEditorKey += 1;
+        renderAutomationEditor();
+        const editor = document.getElementById('automationEditor');
+        if (editor) editor.scrollIntoView({ block: 'nearest' });
+      });
+    });
+    container.querySelectorAll('[data-run-automation]').forEach(btn => {
+      btn.addEventListener('click', () => runAutomationNow(btn.dataset.runAutomation));
+    });
+    container.querySelectorAll('[data-delete-automation]').forEach(btn => {
+      btn.addEventListener('click', () => deleteAutomation(btn.dataset.deleteAutomation));
+    });
+    container.querySelectorAll('[data-history-automation]').forEach(btn => {
+      btn.addEventListener('click', () => toggleAutomationHistory(btn));
+    });
+  }
+
+  function runStatusLabel(status) {
+    if (status === 'ok') return 'Succeeded';
+    if (status === 'partial') return 'Partly failed';
+    if (status === 'error') return 'Failed';
+    if (status === 'running') return 'Running';
+    return status || 'Unknown';
+  }
+
+  function renderRunHistory(panel, runs) {
+    if (!runs.length) {
+      panel.innerHTML = '<p class="automation-summary">No runs yet.</p>';
+      return;
+    }
+    panel.innerHTML = runs.map(run => `
+      <div class="run-line">
+        <span>${escapeHtml(runStatusLabel(run.status))} · ${escapeHtml(run.source || '')}</span>
+        <span>${escapeHtml(formatWhen(run.finished_at || run.started_at))}</span>
+        ${run.error ? `<span class="run-error">${escapeHtml(run.error)}</span>` : ''}
+      </div>`).join('');
+  }
+
+  async function toggleAutomationHistory(btn) {
+    const id = btn.dataset.historyAutomation;
+    const panel = document.querySelector('[data-history-panel="' + id + '"]');
+    if (!panel) return;
+    const open = panel.hidden;
+    document.querySelectorAll('[data-history-panel]').forEach(el => { el.hidden = true; });
+    document.querySelectorAll('[data-history-automation]').forEach(el => el.setAttribute('aria-expanded', 'false'));
+    if (!open) return;
+    panel.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    panel.innerHTML = '<p class="automation-summary">Loading history…</p>';
+    if (guestMode) {
+      const auto = state.automations.find(item => String(item.id) === String(id));
+      const runs = auto && auto._runs ? auto._runs : (auto && auto.last_run ? [auto.last_run] : []);
+      renderRunHistory(panel, runs);
+      return;
+    }
+    const result = await apiRequest('/automations/' + encodeURIComponent(id) + '/runs', { method: 'GET' });
+    if (guestMode) return;
+    if (!result.ok) {
+      panel.innerHTML = '<p class="automation-summary">' + escapeHtml(result.error || 'Could not load history.') + '</p>';
+      return;
+    }
+    renderRunHistory(panel, (result.data && result.data.runs) || []);
+  }
+
+  async function setAutomationEnabled(auto, enabled) {
+    if (guestMode) {
+      auto.enabled = enabled;
+      renderAutomationList();
+      return;
+    }
+    const body = automationRequestBody(draftFromAutomation(auto));
+    body.enabled = enabled;
+    const result = await apiRequest('/automations/' + encodeURIComponent(auto.id), {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      showToast(result.error || 'Could not update that automation.', 'error');
+      renderAutomationList();
+      return;
+    }
+    if (result.data && result.data.automation) {
+      const index = state.automations.findIndex(item => item.id === auto.id);
+      if (index !== -1) state.automations[index] = result.data.automation;
+    } else {
+      auto.enabled = enabled;
+    }
+    renderAutomationList();
+  }
+
+  async function deleteAutomation(id) {
+    const auto = state.automations.find(item => String(item.id) === String(id));
+    const name = auto ? auto.name : 'this automation';
+    if (!confirm('Delete ' + name + '? Its run history goes with it.')) return;
+    if (guestMode) {
+      state.automations = state.automations.filter(item => String(item.id) !== String(id));
+      if (automationDraft && String(automationDraft.id) === String(id)) automationDraft = null;
+      showToast('Deleted in this demo.', 'info');
+      renderAutomationsView();
+      return;
+    }
+    const result = await apiRequest('/automations/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (!result.ok) {
+      showToast(result.error || 'Could not delete that automation.', 'error');
+      return;
+    }
+    if (automationDraft && String(automationDraft.id) === String(id)) automationDraft = null;
+    showToast('Automation deleted', 'success');
+    await loadAutomations();
+  }
+
+  async function runAutomationNow(id) {
+    if (guestMode) {
+      const auto = state.automations.find(item => String(item.id) === String(id));
+      if (!auto) return;
+      const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      const run = {
+        id: Date.now(),
+        automation_id: auto.id,
+        status: 'ok',
+        error: null,
+        occurrence: 'manual:demo',
+        source: 'manual',
+        started_at: stamp,
+        finished_at: stamp,
+      };
+      auto.last_run = run;
+      auto._runs = [run].concat(auto._runs || []);
+      showToast('Ran in this demo. No devices were changed on a server.', 'info');
+      renderAutomationList();
+      return;
+    }
+    const result = await apiRequest('/automations/' + encodeURIComponent(id) + '/run', { method: 'POST' });
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      showToast(result.error || 'Could not run that automation.', 'error');
+      return;
+    }
+    const run = result.data && result.data.run;
+    const status = run ? run.status : 'ok';
+    if (status === 'ok') showToast('Automation ran', 'success');
+    else if (status === 'partial') showToast(run.error || 'Some actions failed', 'info');
+    else showToast((run && run.error) || 'The run failed', 'error');
+    await loadAutomations();
+  }
+
+  function renderAutomationNote() {
+    const note = document.getElementById('automationLocationNote');
+    if (!note) return;
+    if (guestMode) {
+      note.hidden = false;
+      note.textContent = 'Sample rules for this tab. Sunset lights and the morning routine stay in the browser and are not saved on a server.';
+      return;
+    }
+    if (homeLocation && homeLocation.timezone) {
+      note.hidden = false;
+      note.textContent = 'Schedules use ' + homeLocation.timezone + '.';
+      return;
+    }
+    note.hidden = false;
+    note.textContent = 'Save a home location in Settings before these can run on a schedule. You can still create them and use Run now.';
+  }
+
+  async function loadAutomations() {
+    if (guestMode) {
+      renderAutomationsView();
+      return;
+    }
+    const locationResult = await apiRequest('/me/location', { method: 'GET' });
+    if (guestMode) return;
+    if (locationResult.status === 401) {
+      await expireSession();
+      return;
+    }
+    homeLocation = locationResult.ok && locationResult.data ? locationResult.data.location : homeLocation;
+    const result = await apiRequest('/automations', { method: 'GET' });
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    const container = document.getElementById('automationList');
+    if (!result.ok) {
+      if (container) {
+        container.innerHTML = '<p class="home-inline-note">' + escapeHtml(result.error || 'Could not load automations.') + '</p>';
+      }
+      renderAutomationNote();
+      return;
+    }
+    state.automations = (result.data && result.data.automations) || [];
+    automationsLoaded = true;
+    renderAutomationsView();
+  }
+
+  function renderAutomationsView() {
+    renderAutomationNote();
+    renderAutomationEditor();
+    renderAutomationList();
+  }
+
+  function initAutomationUi() {
+    const button = document.getElementById('newAutomationBtn');
+    if (!button || button.dataset.bound === '1') return;
+    button.dataset.bound = '1';
+    button.addEventListener('click', () => {
+      if (!state.devices.length) {
+        showToast('Add or sync a device before creating an automation.', 'info');
+      }
+      automationDraft = blankAutomation();
+      if (state.devices[0]) {
+        automationDraft.actions[0].device_key = state.devices[0].key;
+      }
+      automationEditorKey += 1;
+      renderAutomationEditor();
     });
   }
 
@@ -1528,10 +2597,14 @@
     return guestMode || !API_BASE;
   }
 
+  const HA_HELP =
+    'Create a long-lived access token in Home Assistant: open your profile (bottom of the sidebar), go to Security, and under Long-lived access tokens choose Create token. Copy it then — it is shown once. Use a Nabu Casa remote URL (https://<id>.ui.nabu.casa) or another public HTTPS address. Local IPs and http:// links are refused.';
+
   function defaultSmartProviders() {
     return [
       { id: 'govee', name: 'Govee', description: 'Smart LED lights, strips, and home devices', key_label: 'Govee API Key', key_hint: 'Find at https://developer.govee.com — free tier available', connected: false },
       { id: 'lifx', name: 'LIFX', description: 'Smart WiFi light bulbs and strips', key_label: 'LIFX Personal Access Token', key_hint: 'Generate at https://cloud.lifx.com/settings', connected: false },
+      { id: 'homeassistant', name: 'Home Assistant', description: 'Entities from a Home Assistant instance reached over public HTTPS', key_label: 'Long-lived access token', key_hint: HA_HELP, connected: false },
     ];
   }
 
@@ -1542,18 +2615,24 @@
     }
     const result = await apiRequest('/smart/providers', { method: 'GET' });
     if (result.ok && result.data && result.data.providers) {
-      smartProviders = result.data.providers;
+      smartProviders = result.data.providers.slice();
+      if (!smartProviders.some(provider => provider.id === 'homeassistant')) {
+        const homeAssistant = defaultSmartProviders().find(provider => provider.id === 'homeassistant');
+        if (homeAssistant) smartProviders.push(homeAssistant);
+      }
     } else {
       smartProviders = defaultSmartProviders();
     }
     return smartProviders;
   }
 
-  async function connectProvider(provider, apiKey) {
+  async function connectProvider(provider, apiKey, extra) {
     if (integrationsNeedAccount()) return offlineResult(DEMO_INTEGRATION_MESSAGE);
+    const body = { provider: provider, api_key: apiKey };
+    if (extra && extra.base_url) body.base_url = extra.base_url;
     return apiRequest('/smart/connect', {
       method: 'POST',
-      body: JSON.stringify({ provider, api_key: apiKey }),
+      body: JSON.stringify(body),
     });
   }
 
@@ -1651,6 +2730,7 @@
   async function renderSettingsView() {
     updateIntegrationCopy();
     try {
+      await loadLocationForm();
       await loadSmartProviders();
     } catch (e) {
       smartProviders = defaultSmartProviders();
@@ -1660,12 +2740,49 @@
     initSyncAllButton();
   }
 
+  function renderHomeAssistantCard(provider, demo) {
+    const connected = !!provider.connected;
+    const haDevices = state.devices.filter(device => device.provider === 'homeassistant');
+    const deviceList = connected && haDevices.length
+      ? `<div class="ha-device-list">${haDevices.map(device => `<div>${escapeHtml(device.name)} · ${escapeHtml(device.type)}</div>`).join('')}<a href="#devices">Open devices</a></div>`
+      : (connected ? '<p class="ha-help">Connected. No Home Assistant devices yet.</p>' : '');
+    const form = connected
+      ? `<div class="ha-form-actions">
+           <button type="button" class="btn-connect-provider disconnect" data-provider-action="disconnect" data-provider="homeassistant">Disconnect</button>
+         </div>`
+      : `<form id="haConnectForm" class="ha-connect-form" autocomplete="off">
+           <label class="admin-field" for="haBaseUrl">Public HTTPS URL</label>
+           <input class="setting-input" id="haBaseUrl" type="url" inputmode="url" placeholder="https://abcd1234.ui.nabu.casa" autocomplete="off" ${demo ? 'disabled' : ''}>
+           <label class="admin-field" for="haToken">Long-lived access token</label>
+           <input class="setting-input" id="haToken" type="password" placeholder="Paste the token" autocomplete="off" minlength="20" ${demo ? 'disabled' : ''}>
+           <div class="auth-error" id="haConnectError" role="alert"></div>
+           <div class="ha-form-actions">
+             <button type="submit" class="btn-admin-primary" id="haConnectBtn">${demo ? 'Needs account' : 'Connect'}</button>
+           </div>
+         </form>`;
+    return `
+      <div class="smart-provider-card homeassistant${connected ? ' connected' : ''}">
+        <div class="smart-provider-header">
+          <div class="smart-provider-logo homeassistant">H</div>
+          <div class="smart-provider-info">
+            <div class="smart-provider-name">${escapeHtml(provider.name || 'Home Assistant')}</div>
+            <div class="smart-provider-desc">${escapeHtml(provider.description || '')}</div>
+          </div>
+        </div>
+        <p class="ha-help">${escapeHtml(HA_HELP)}</p>
+        <div class="smart-provider-status"><span class="status-indicator${connected ? ' connected' : ''}"></span> ${connected ? 'Connected' : 'Not connected'}${provider.last_sync ? ' · Last synced: ' + escapeHtml(formatRelativeTime(provider.last_sync)) : ''}</div>
+        ${deviceList}
+        ${form}
+      </div>`;
+  }
+
   function renderSmartProvidersGrid() {
     const container = document.getElementById('smartProvidersGrid');
     if (!container) return;
 
     const demo = integrationsNeedAccount();
     container.innerHTML = smartProviders.map(p => {
+      if (p.id === 'homeassistant') return renderHomeAssistantCard(p, demo);
       const connClass = p.connected ? ' connected' : '';
       const statusHtml = p.connected
         ? `<div class="smart-provider-status"><span class="status-indicator connected"></span> Connected${p.last_sync ? ' · Last synced: ' + formatRelativeTime(p.last_sync) : ''}</div>`
@@ -1673,20 +2790,20 @@
 
       const actionsHtml = p.connected
         ? `<div class="smart-provider-actions">
-             <button class="btn-connect-provider reconnect" data-provider-action="reconnect" data-provider="${p.id}">Update Key</button>
-             <button class="btn-connect-provider disconnect" data-provider-action="disconnect" data-provider="${p.id}">Disconnect</button>
+             <button class="btn-connect-provider reconnect" data-provider-action="reconnect" data-provider="${escapeHtml(p.id)}">Update Key</button>
+             <button class="btn-connect-provider disconnect" data-provider-action="disconnect" data-provider="${escapeHtml(p.id)}">Disconnect</button>
            </div>`
         : `<div class="smart-provider-actions">
-             <button class="btn-connect-provider ${demo ? 'needs-account' : 'connect'}" data-provider-action="connect" data-provider="${p.id}">${demo ? 'Needs account' : 'Connect'}</button>
+             <button class="btn-connect-provider ${demo ? 'needs-account' : 'connect'}" data-provider-action="connect" data-provider="${escapeHtml(p.id)}">${demo ? 'Needs account' : 'Connect'}</button>
            </div>`;
 
       return `
         <div class="smart-provider-card${connClass}">
           <div class="smart-provider-header">
-            <div class="smart-provider-logo ${p.id}">${p.name.charAt(0)}</div>
+            <div class="smart-provider-logo ${escapeHtml(p.id)}">${escapeHtml(p.name.charAt(0))}</div>
             <div class="smart-provider-info">
-              <div class="smart-provider-name">${p.name}</div>
-              <div class="smart-provider-desc">${p.description}</div>
+              <div class="smart-provider-name">${escapeHtml(p.name)}</div>
+              <div class="smart-provider-desc">${escapeHtml(p.description)}</div>
             </div>
           </div>
           ${statusHtml}
@@ -1704,6 +2821,11 @@
             showToast(DEMO_INTEGRATION_MESSAGE, 'info');
             return;
           }
+          if (provider === 'homeassistant') {
+            const urlInput = document.getElementById('haBaseUrl');
+            if (urlInput) urlInput.focus();
+            return;
+          }
           openConnectModal(provider);
         } else if (action === 'disconnect') {
           if (integrationsNeedAccount()) {
@@ -1714,6 +2836,58 @@
         }
       });
     });
+
+    const haForm = document.getElementById('haConnectForm');
+    if (haForm) {
+      haForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        connectHomeAssistant();
+      });
+    }
+  }
+
+  async function connectHomeAssistant() {
+    const errorEl = document.getElementById('haConnectError');
+    if (errorEl) {
+      errorEl.textContent = '';
+      errorEl.classList.remove('visible');
+    }
+    if (integrationsNeedAccount()) {
+      showToast(DEMO_INTEGRATION_MESSAGE, 'info');
+      return;
+    }
+    const baseUrl = (document.getElementById('haBaseUrl').value || '').trim();
+    const token = (document.getElementById('haToken').value || '').trim();
+    function showHaError(message) {
+      if (!errorEl) return;
+      errorEl.textContent = message;
+      errorEl.classList.add('visible');
+    }
+    if (!baseUrl) {
+      showHaError('Home Assistant URL is required');
+      return;
+    }
+    if (!/^https:\/\//i.test(baseUrl)) {
+      showHaError('Home Assistant URL must use HTTPS');
+      return;
+    }
+    if (token.length < 20) {
+      showHaError('Home Assistant token is required');
+      return;
+    }
+    setButtonLoading('haConnectBtn', true);
+    const result = await connectProvider('homeassistant', token, { base_url: baseUrl });
+    setButtonLoading('haConnectBtn', false);
+    if (guestMode) return;
+    if (!result.ok) {
+      showHaError(result.error || 'Connection failed');
+      return;
+    }
+    showToast((result.data && result.data.message) || 'Connected to Home Assistant', 'success');
+    const syncResult = await syncSmartDevices('homeassistant');
+    if (!syncResult.ok) await loadHomeDevices();
+    await loadSmartProviders();
+    renderSmartProvidersGrid();
   }
 
   function formatRelativeTime(dateStr) {
@@ -1929,6 +3103,10 @@
     ensureSampleSnapshot();
     state.devices = sampleSnapshot.devices.map(d => Object.assign({}, d));
     state.rooms = sampleSnapshot.rooms.map(r => Object.assign({}, r));
+    state.automations = demoAutomations();
+    homeLocation = { latitude: 30.2672, longitude: -97.7431, timezone: 'America/Chicago' };
+    automationDraft = null;
+    automationsLoaded = true;
     homeReady = true;
     homeLoadError = '';
   }
@@ -1960,6 +3138,7 @@
   function mapSmartDevice(row) {
     const hasFavorite = Object.prototype.hasOwnProperty.call(row, 'favorite');
     const room = row.room && String(row.room).trim();
+    const caps = row.raw_capabilities && typeof row.raw_capabilities === 'object' ? row.raw_capabilities : {};
     return {
       key: 'smart:' + row.id,
       source: 'smart',
@@ -1969,16 +3148,18 @@
       type: row.type || 'light',
       on: !!row.is_on,
       brightness: row.brightness == null ? 0 : row.brightness,
-      colorTemp: row.color_temp == null ? 50 : row.color_temp,
+      colorTemp: row.color_temp == null ? 0 : row.color_temp,
       speed: row.speed || 'Off',
       temp: row.temp == null ? 72 : row.temp,
       mode: row.mode || 'Auto',
       powerDraw: row.power_draw || 0,
-      locked: !(row.locked === false || row.locked === 0),
+      locked: row.type === 'lock' ? !!row.is_on : !(row.locked === false || row.locked === 0),
       favorite: hasFavorite ? !!row.favorite : false,
       favoriteKnown: hasFavorite,
       provider: row.provider || '',
       model: row.model || '',
+      externalId: row.external_id || '',
+      capabilities: caps,
       online: !(row.is_online === false || row.is_online === 0),
     };
   }
@@ -2026,7 +3207,7 @@
       <div class="home-empty">
         <div class="home-empty-icon" aria-hidden="true">${icons.bulb}</div>
         <h3>Your home is empty</h3>
-        <p>New accounts start with no devices. Connect Govee or LIFX in Settings, then sync your lights.</p>
+        <p>New accounts start with no devices. Connect Govee, LIFX, or Home Assistant in Settings, then sync.</p>
         <button type="button" class="auth-submit-btn home-empty-action" data-go-settings>Go to Settings</button>
       </div>`;
   }
@@ -2104,7 +3285,14 @@
   }
 
   function applyDevicePatch(device, patch) {
-    Object.assign(device, patch);
+    const next = Object.assign({}, patch);
+    delete next.smartAction;
+    delete next.smartValue;
+    delete next.capabilities;
+    Object.assign(device, next);
+    if (patch.capabilities) {
+      device.capabilities = Object.assign({}, device.capabilities || {}, patch.capabilities);
+    }
     if (patch.room !== undefined) {
       device.room = String(patch.room || '').trim() || 'Unassigned';
     }
@@ -2130,7 +3318,8 @@
 
     await enqueueDeviceWrite(device.key, async () => {
       let result;
-      const meta = device.source === 'smart' && (patch.room !== undefined || patch.favorite !== undefined);
+      const smartAction = patch.smartAction;
+      const meta = device.source === 'smart' && !smartAction && (patch.room !== undefined || patch.favorite !== undefined);
       if (meta) {
         const body = {};
         if (patch.room !== undefined) body.room = device.room === 'Unassigned' ? '' : device.room;
@@ -2140,13 +3329,13 @@
           body: JSON.stringify(body),
         });
       } else if (device.source === 'smart') {
-        let action = null;
-        let value;
-        if ('on' in patch) action = patch.on ? 'turn_on' : 'turn_off';
-        else if ('brightness' in patch) {
+        let action = smartAction || null;
+        let value = patch.smartValue;
+        if (!action && 'on' in patch) action = patch.on ? 'turn_on' : 'turn_off';
+        else if (!action && 'brightness' in patch) {
           action = 'set_brightness';
           value = patch.brightness;
-        } else if ('colorTemp' in patch) {
+        } else if (!action && 'colorTemp' in patch) {
           action = 'set_color_temp';
           value = patch.colorTemp;
         }
@@ -2346,12 +3535,39 @@
             <div class="admin-row-title">${escapeHtml(name)}${user.is_admin ? ' · Admin' : ''}${you ? ' · You' : ''}</div>
             <div class="admin-meta">${escapeHtml(email)}</div>
           </div>
-          <button type="button" class="btn-danger-quiet" data-delete-user="${escapeHtml(id)}" data-delete-email="${escapeHtml(email)}">Delete</button>
+          <div class="admin-row-actions">
+            <button type="button" class="btn-sync-all" data-reset-user="${escapeHtml(id)}" data-reset-email="${escapeHtml(email)}">Send reset email</button>
+            <button type="button" class="btn-danger-quiet" data-delete-user="${escapeHtml(id)}" data-delete-email="${escapeHtml(email)}">Delete</button>
+          </div>
         </div>`;
     }).join('');
     el.querySelectorAll('[data-delete-user]').forEach(btn => {
       btn.addEventListener('click', () => deleteAdminUser(btn.getAttribute('data-delete-user'), btn.getAttribute('data-delete-email')));
     });
+    el.querySelectorAll('[data-reset-user]').forEach(btn => {
+      btn.addEventListener('click', () => sendAdminReset(btn.getAttribute('data-reset-user'), btn.getAttribute('data-reset-email'), btn));
+    });
+  }
+
+  async function sendAdminReset(id, email, button) {
+    if (id == null || id === '' || guestMode) return;
+    if (button) button.disabled = true;
+    const result = await apiRequest('/admin/users/' + encodeURIComponent(id) + '/reset', { method: 'POST' });
+    if (button) button.disabled = false;
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (result.status === 503) {
+      showToast("Email isn't set up yet", 'info');
+      return;
+    }
+    if (!result.ok) {
+      showToast(result.error || 'Could not send the reset email.', 'error');
+      return;
+    }
+    showToast((result.data && result.data.message) || 'Password reset email sent', 'success');
   }
 
   async function loadAdminLists() {
@@ -2459,6 +3675,139 @@
     loadAdminLists();
   }
 
+  function fillLocationForm(location) {
+    const lat = document.getElementById('locationLat');
+    const lng = document.getElementById('locationLng');
+    const tz = document.getElementById('locationTz');
+    if (!lat || !lng || !tz) return;
+    if (document.activeElement !== lat) lat.value = location && location.latitude != null ? String(location.latitude) : '';
+    if (document.activeElement !== lng) lng.value = location && location.longitude != null ? String(location.longitude) : '';
+    if (document.activeElement !== tz) {
+      tz.value = (location && location.timezone) || browserTimeZone();
+    }
+  }
+
+  async function loadLocationForm() {
+    const saved = document.getElementById('locationSaved');
+    if (saved && document.activeElement && !document.getElementById('locationForm').contains(document.activeElement)) {
+      saved.hidden = true;
+    }
+    if (guestMode) {
+      fillLocationForm(homeLocation || { latitude: 30.2672, longitude: -97.7431, timezone: 'America/Chicago' });
+      return;
+    }
+    const result = await apiRequest('/me/location', { method: 'GET' });
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (result.ok && result.data) {
+      homeLocation = result.data.location;
+      fillLocationForm(homeLocation);
+      return;
+    }
+    fillLocationForm(null);
+  }
+
+  function timezoneLooksLikeOffset(value) {
+    return /^[+-]?\d{1,2}(:\d{2})?$/.test(value) || /^(UTC|GMT)[+-]\d/i.test(value);
+  }
+
+  async function saveLocation(event) {
+    event.preventDefault();
+    hideAuthError('locationError');
+    const latInput = document.getElementById('locationLat');
+    const lngInput = document.getElementById('locationLng');
+    const tzInput = document.getElementById('locationTz');
+    const saved = document.getElementById('locationSaved');
+    const latitude = Number(latInput.value);
+    const longitude = Number(lngInput.value);
+    const timezone = tzInput.value.trim();
+    if (latInput.value.trim() === '' || lngInput.value.trim() === '' || !timezone) {
+      showAuthError('locationError', 'latitude, longitude, and timezone are required');
+      return;
+    }
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+      showAuthError('locationError', 'latitude must be a number from -90 to 90');
+      return;
+    }
+    if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      showAuthError('locationError', 'longitude must be a number from -180 to 180');
+      return;
+    }
+    if (timezoneLooksLikeOffset(timezone)) {
+      showAuthError('locationError', 'timezone must be an IANA timezone name');
+      return;
+    }
+    const body = { latitude: latitude, longitude: longitude, timezone: timezone };
+    if (guestMode) {
+      homeLocation = body;
+      if (saved) {
+        saved.hidden = false;
+        saved.textContent = 'Saved in this demo. Nothing was sent to a server.';
+      }
+      return;
+    }
+    setButtonLoading('saveLocationBtn', true);
+    const result = await apiRequest('/me/location', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+    setButtonLoading('saveLocationBtn', false);
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      showAuthError('locationError', result.error || 'Could not save your location.');
+      return;
+    }
+    homeLocation = (result.data && result.data.location) || body;
+    fillLocationForm(homeLocation);
+    if (saved) {
+      saved.hidden = false;
+      saved.textContent = 'Location saved. Automations use ' + homeLocation.timezone + '.';
+    }
+    showToast('Location saved', 'success');
+  }
+
+  function useMyLocation() {
+    hideAuthError('locationError');
+    if (!navigator.geolocation) {
+      showAuthError('locationError', 'This browser cannot read your location.');
+      return;
+    }
+    const button = document.getElementById('useMyLocationBtn');
+    if (button) button.disabled = true;
+    navigator.geolocation.getCurrentPosition((position) => {
+      if (button) button.disabled = false;
+      const lat = document.getElementById('locationLat');
+      const lng = document.getElementById('locationLng');
+      if (lat) lat.value = position.coords.latitude.toFixed(5);
+      if (lng) lng.value = position.coords.longitude.toFixed(5);
+      const tz = document.getElementById('locationTz');
+      if (tz && !tz.value.trim()) tz.value = browserTimeZone();
+    }, () => {
+      if (button) button.disabled = false;
+      showAuthError('locationError', 'Location permission was denied. Enter the coordinates instead.');
+    }, { enableHighAccuracy: false, maximumAge: 60000, timeout: 10000 });
+  }
+
+  function initLocationForm() {
+    const form = document.getElementById('locationForm');
+    if (form && form.dataset.bound !== '1') {
+      form.dataset.bound = '1';
+      form.addEventListener('submit', saveLocation);
+    }
+    const geo = document.getElementById('useMyLocationBtn');
+    if (geo && geo.dataset.bound !== '1') {
+      geo.dataset.bound = '1';
+      geo.addEventListener('click', useMyLocation);
+    }
+  }
+
   function initAdmin() {
     const form = document.getElementById('adminInviteForm');
     if (form && form.dataset.bound !== '1') {
@@ -2495,12 +3844,21 @@
     initAuthUI();
     initDeleteAccount();
     initAdmin();
+    initLocationForm();
+    initAutomationUi();
     bindSyncButton();
     applyInviteFromUrl();
 
     // Deep link: sample home only. Do not call /auth/me or anything else.
     if (wantsGuestDemo()) {
       enterGuestMode();
+      return;
+    }
+
+    // ?reset=<token> opens the new-password screen and does not resume a session.
+    if (hasResetLink()) {
+      showAuthScreen();
+      showAuthTab('reset');
       return;
     }
 
