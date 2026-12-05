@@ -394,6 +394,59 @@ html, body {
   height: 16px;
 }
 
+/* ===== GUEST DEMO BANNER ===== */
+.guest-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-6);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-accent-highlight);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.guest-banner[hidden] {
+  display: none;
+}
+
+.guest-banner p {
+  margin: 0;
+}
+
+.guest-banner-exit {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.guest-banner-exit:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+@media (max-width: 640px) {
+  .guest-banner {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .guest-banner-exit {
+    align-self: flex-start;
+  }
+}
+
 /* ===== MAIN CONTENT ===== */
 .main {
   grid-column: 2;
@@ -1620,6 +1673,25 @@ html, body {
   line-height: 1.5;
 }
 
+.settings-card-desc[hidden] {
+  display: none;
+}
+
+.guest-integration-note {
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  background: var(--color-accent-highlight);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  margin: var(--space-1) 0 var(--space-4);
+  line-height: 1.5;
+}
+
+.guest-integration-note[hidden] {
+  display: none;
+}
+
 .btn-sync-all {
   display: inline-flex;
   align-items: center;
@@ -1763,6 +1835,17 @@ html, body {
 
 .btn-connect-provider.connect:hover {
   filter: brightness(1.1);
+}
+
+.btn-connect-provider.needs-account {
+  background: transparent;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.btn-connect-provider.needs-account:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
 }
 
 .btn-connect-provider.disconnect {
@@ -2032,14 +2115,17 @@ html, body {
   position: fixed;
   bottom: var(--space-4);
   left: 50%;
-  transform: translateX(-50%) translateY(100px);
-  background: var(--color-bg-card);
+  transform: translateX(-50%) translateY(calc(100% + var(--space-6)));
+  background: var(--color-surface);
   border: 1px solid var(--color-divider);
   border-radius: var(--radius-lg);
   padding: var(--space-3) var(--space-5);
   font-size: var(--text-sm);
   color: var(--color-text);
-  z-index: 2000;
+  line-height: 1.45;
+  text-align: center;
+  max-width: min(28rem, calc(100vw - 2rem));
+  z-index: 900;
   box-shadow: 0 8px 32px oklch(0 0 0 / 0.3);
   transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
   pointer-events: none;
@@ -2055,4 +2141,8 @@ html, body {
 
 .toast-notification.error {
   border-color: oklch(from var(--color-error) l c h / 0.4);
+}
+
+.toast-notification.info {
+  border-color: oklch(from var(--color-accent) l c h / 0.55);
 }
