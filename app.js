@@ -37,7 +37,14 @@
   let smartFavoriteSupported = true;
   let smartListMissingNoted = false;
   let sampleSnapshot = null;
+  let openDetailKey = null;
   const deviceWriteChain = new Map();
+  const brightnessTimers = new Map();
+  const colorTempTimers = new Map();
+  const sceneCache = new Map();
+  const segmentSelection = new Map();
+  const chosenScene = new Map();
+  const CONTROL_DEBOUNCE_MS = 300;
 
   // Tab session only. A refresh keeps the sign-in; closing the tab drops it.
   const SESSION_STORAGE_KEY = 'twilight.session';
@@ -729,6 +736,121 @@
       { id: 18, name: 'Desk Lamp', room: 'Office', type: 'light', on: true, brightness: 90, colorTemp: 75, favorite: false },
       { id: 19, name: 'Monitor', room: 'Office', type: 'plug', on: true, powerDraw: 45, favorite: false },
       { id: 20, name: 'Air Purifier', room: 'Office', type: 'fan', on: false, speed: 'Off', favorite: false },
+      {
+        id: 21,
+        name: 'Thermo-Hygrometer',
+        vendorName: 'Thermo-Hygrometer',
+        room: 'Living Room',
+        type: 'sensor',
+        provider: 'govee',
+        model: 'H5179',
+        goveeType: 'devices.types.thermometer',
+        on: false,
+        online: true,
+        favorite: true,
+        brightness: null,
+        temperature: 72.4,
+        humidity: 41,
+        capabilities: {
+          power: false,
+          brightness: null,
+          color: false,
+          color_temp: null,
+          scenes: false,
+          diy_scenes: false,
+          segments: null,
+          sensor: { temperature: true, humidity: true },
+        },
+      },
+      {
+        id: 22,
+        name: 'H6072 Floor Lamp',
+        vendorName: 'Floor Lamp Basic',
+        room: 'Living Room',
+        type: 'light',
+        provider: 'govee',
+        model: 'H6072',
+        goveeType: 'devices.types.light',
+        on: true,
+        online: true,
+        favorite: true,
+        brightness: 37,
+        colorTemp: 2700,
+        color: { r: 255, g: 80, b: 40, hex: '#ff5028' },
+        capabilities: {
+          power: true,
+          brightness: { min: 1, max: 100 },
+          color: true,
+          color_temp: { min: 2000, max: 9000 },
+          scenes: true,
+          diy_scenes: true,
+          segments: null,
+          sensor: null,
+        },
+        demoScenes: [
+          { name: 'Sunrise', value: { paramId: 4280, id: 3853 } },
+          { name: 'Ocean', value: { paramId: 4287, id: 3860 } },
+        ],
+        demoDiyScenes: [
+          { name: 'Xmas', value: 8216930 },
+          { name: 'Test', value: 8216643 },
+        ],
+      },
+      {
+        id: 23,
+        name: 'Light Bar',
+        vendorName: 'Glide Hexa',
+        room: 'Office',
+        type: 'light',
+        provider: 'govee',
+        model: 'H6061',
+        goveeType: 'devices.types.light',
+        on: true,
+        online: true,
+        favorite: false,
+        brightness: 60,
+        color: { r: 0, g: 0, b: 255, hex: '#0000ff' },
+        capabilities: {
+          power: true,
+          brightness: { min: 1, max: 100 },
+          color: true,
+          color_temp: null,
+          scenes: false,
+          diy_scenes: false,
+          segments: {
+            color: true,
+            brightness: { min: 0, max: 100 },
+            index: { min: 0, max: 14 },
+            count: { min: 1, max: 15 },
+          },
+          sensor: null,
+        },
+      },
+      {
+        id: 24,
+        name: 'Porch Light',
+        vendorName: 'Porch Light',
+        room: 'Hallway',
+        type: 'light',
+        provider: 'govee',
+        model: 'H6008',
+        goveeType: 'devices.types.light',
+        on: false,
+        online: false,
+        favorite: false,
+        brightness: 20,
+        colorTemp: 2700,
+        capabilities: {
+          power: true,
+          brightness: { min: 1, max: 100 },
+          color: false,
+          color_temp: { min: 2700, max: 6500 },
+          scenes: false,
+          diy_scenes: false,
+          segments: null,
+          sensor: null,
+        },
+      },
     ],
     rooms: [
       { name: 'Living Room', icon: 'sofa' },
@@ -814,6 +936,7 @@
       fan: 'fan',
       thermostat: 'thermo',
       climate: 'thermo',
+      sensor: 'thermo',
       plug: 'plug',
       switch: 'plug',
       lock: 'lock',
@@ -832,6 +955,185 @@
 
   function getRoomIcon(iconName) {
     return icons[iconName] || icons.sofa;
+  }
+
+  function flagsFromRow(row) {
+    const caps = row && row.capabilities;
+    if (!caps || typeof caps !== 'object' || Array.isArray(caps)) return null;
+    if ('power' in caps && 'sensor' in caps && 'scenes' in caps) return caps;
+    return null;
+  }
+
+  function capabilityFlags(device) {
+    return flagsFromRow(device);
+  }
+
+  function isSensorDevice(device) {
+    if (!device) return false;
+    if (device.type === 'sensor') return true;
+    const flags = capabilityFlags(device);
+    return !!(flags && flags.sensor && flags.power === false && !flags.brightness);
+  }
+
+  function showsPower(device) {
+    if (!device || isSensorDevice(device)) return false;
+    const flags = capabilityFlags(device);
+    if (flags) return flags.power !== false;
+    return true;
+  }
+
+  function normalizeRange(range, fallbackMin, fallbackMax) {
+    const min = range && Number(range.min);
+    const max = range && Number(range.max);
+    const low = Number.isFinite(min) ? min : fallbackMin;
+    const high = Number.isFinite(max) ? max : fallbackMax;
+    return { min: Math.min(low, high), max: Math.max(low, high) };
+  }
+
+  function clampInt(value, min, max) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return min;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  }
+
+  function brightnessRange(device) {
+    if (!device || isSensorDevice(device)) return null;
+    const flags = capabilityFlags(device);
+    if (flags) {
+      if (!flags.brightness) return null;
+      return normalizeRange(flags.brightness, 1, 100);
+    }
+    if (device.provider === 'govee') return { min: 1, max: 100 };
+    if (device.provider === 'lifx') return { min: 0, max: 100 };
+    if (device.provider === 'homeassistant') {
+      const actions = haActions(device);
+      if (device.type === 'light' || (device.type === 'fan' && actions.indexOf('set_brightness') !== -1)) {
+        return { min: 0, max: 100 };
+      }
+      return null;
+    }
+    if (device.source !== 'smart' && device.type === 'light') return { min: 0, max: 100 };
+    if (device.source === 'smart') return { min: 0, max: 100 };
+    return null;
+  }
+
+  function colorTempRange(device) {
+    if (!device || isSensorDevice(device)) return null;
+    const flags = capabilityFlags(device);
+    if (flags) {
+      if (!flags.color_temp) return null;
+      return normalizeRange(flags.color_temp, 2000, 9000);
+    }
+    if (device.provider === 'homeassistant') {
+      if (haActions(device).indexOf('set_color_temp') === -1) return null;
+      const caps = haDoc(device);
+      return {
+        min: Number(caps.min_color_temp_kelvin) || 2000,
+        max: Number(caps.max_color_temp_kelvin) || 6500,
+      };
+    }
+    if (device.provider === 'lifx') return { min: 1500, max: 9000 };
+    return null;
+  }
+
+  function showsColorControl(device) {
+    if (!device || device.provider === 'lifx' || isSensorDevice(device)) return false;
+    const flags = capabilityFlags(device);
+    if (flags && flags.color) {
+      return device.provider === 'govee' || device.provider === 'homeassistant' || device.source !== 'smart';
+    }
+    if (device.provider === 'homeassistant') return haActions(device).indexOf('set_color') !== -1;
+    return false;
+  }
+
+  function haDoc(device) {
+    if (device && device.haCapabilities && typeof device.haCapabilities === 'object' && !Array.isArray(device.haCapabilities)) {
+      return device.haCapabilities;
+    }
+    const caps = device && device.capabilities;
+    if (caps && !Array.isArray(caps) && Array.isArray(caps.actions)) return caps;
+    return caps && !Array.isArray(caps) ? caps : {};
+  }
+
+  function rgbToHex(r, g, b) {
+    return '#' + [r, g, b].map(n => {
+      const v = Math.max(0, Math.min(255, Number(n) || 0));
+      return v.toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  function deviceColorHex(device) {
+    const color = device && device.color;
+    if (color && typeof color.hex === 'string' && /^#[0-9a-fA-F]{6}$/.test(color.hex)) return color.hex.toLowerCase();
+    if (color && color.r != null) return rgbToHex(color.r, color.g, color.b);
+    const caps = haDoc(device);
+    if (Array.isArray(caps.rgb_color)) return rgbToHex(caps.rgb_color[0], caps.rgb_color[1], caps.rgb_color[2]);
+    return '#ffd6aa';
+  }
+
+  function formatFahrenheit(value) {
+    if (value == null || value === '') return '—';
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    const rounded = Math.round(n * 10) / 10;
+    return (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '°F';
+  }
+
+  function formatHumidity(value) {
+    if (value == null || value === '') return '—';
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    const rounded = Math.round(n * 10) / 10;
+    return (Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1)) + '%';
+  }
+
+  function sensorVisibility(device) {
+    const flags = capabilityFlags(device);
+    const sensor = flags && flags.sensor && typeof flags.sensor === 'object' ? flags.sensor : null;
+    if (sensor) return { temperature: !!sensor.temperature, humidity: !!sensor.humidity };
+    if (device && device.type === 'sensor') return { temperature: true, humidity: true };
+    return { temperature: false, humidity: false };
+  }
+
+  function sensorStatusText(device) {
+    const vis = sensorVisibility(device);
+    const parts = [];
+    if (vis.temperature) parts.push(formatFahrenheit(device.temperature));
+    if (vis.humidity) parts.push(formatHumidity(device.humidity));
+    return parts.length ? parts.join(' · ') : 'Sensor';
+  }
+
+  function renderSensorReadout(device) {
+    const vis = sensorVisibility(device);
+    const bits = [];
+    if (vis.temperature) {
+      bits.push(`<div class="sensor-reading"><span>Temperature</span><strong>${escapeHtml(formatFahrenheit(device.temperature))}</strong></div>`);
+    }
+    if (vis.humidity) {
+      bits.push(`<div class="sensor-reading"><span>Humidity</span><strong>${escapeHtml(formatHumidity(device.humidity))}</strong></div>`);
+    }
+    if (!bits.length) return '';
+    return `<div class="sensor-readout">${bits.join('')}</div>`;
+  }
+
+  function renderBrightnessSlider(device, key, name, label) {
+    const range = brightnessRange(device);
+    if (!range) return '';
+    const current = device.brightness == null ? range.min : clampInt(device.brightness, range.min, range.max);
+    const text = label || 'Brightness';
+    return `
+      <div class="slider-control">
+        <label>${escapeHtml(text)}</label>
+        <input type="range" min="${range.min}" max="${range.max}" step="1" value="${current}" data-device-key="${key}" data-prop="brightness" aria-label="${escapeHtml(text)} for ${name}" aria-valuemin="${range.min}" aria-valuemax="${range.max}" aria-valuenow="${current}">
+        <span class="slider-value">${current}%</span>
+      </div>`;
+  }
+
+  function colorSwatch(device) {
+    if (!showsColorControl(device) || !device.color) return '';
+    const hex = deviceColorHex(device);
+    if (!/^#[0-9a-f]{6}$/.test(hex)) return '';
+    return `<span class="color-swatch" style="background:${hex}" title="Color ${escapeHtml(hex)}"></span>`;
   }
 
   // =============================================
@@ -1100,14 +1402,24 @@
   }
 
   function renderDeviceCard(d) {
-    const onClass = d.on ? ' on' : '';
-    const offlineClass = d.online === false ? ' offline' : '';
+    const power = showsPower(d);
+    const sensor = isSensorDevice(d);
+    const offline = d.online === false;
+    const onClass = !offline && power && d.on ? ' on' : '';
+    const offlineClass = offline ? ' offline' : '';
     const key = escapeHtml(d.key);
     const name = escapeHtml(d.name);
     let controls = '';
 
-    if (d.provider === 'homeassistant') {
+    if (sensor) {
+      const readout = renderSensorReadout(d);
+      controls = readout ? `<div class="device-controls">${readout}</div>` : '';
+    } else if (d.provider === 'homeassistant') {
       controls = renderHaControls(d, key, name);
+    } else if (capabilityFlags(d) || d.provider === 'govee' || d.provider === 'lifx') {
+      const slider = renderBrightnessSlider(d, key, name);
+      const swatch = colorSwatch(d);
+      if (slider || swatch) controls = `<div class="device-controls">${swatch}${slider}</div>`;
     } else if (d.source !== 'smart' && d.type === 'fan') {
       const speeds = ['Low', 'Med', 'High'];
       controls = `
@@ -1143,14 +1455,8 @@
           <span>${locked ? 'Locked' : 'Unlocked'}</span>
         </div>`;
     } else if (d.type === 'light' || d.source === 'smart') {
-      controls = `
-        <div class="device-controls">
-          <div class="slider-control">
-            <label>Brightness</label>
-            <input type="range" min="0" max="100" value="${Number(d.brightness) || 0}" data-device-key="${key}" data-prop="brightness" aria-label="Brightness for ${name}">
-            <span class="slider-value">${Number(d.brightness) || 0}%</span>
-          </div>
-        </div>`;
+      const slider = renderBrightnessSlider(d, key, name);
+      controls = slider ? `<div class="device-controls">${slider}</div>` : '';
     }
 
     let assign = '';
@@ -1173,23 +1479,43 @@
       provider = `<div class="provider-badge ${providerClass}">${escapeHtml(providerLabel(d.provider))}</div>`;
     }
 
+    const toggle = power
+      ? `<div class="toggle-switch${d.on ? ' on' : ''}" data-device-key="${key}" role="switch" aria-checked="${d.on ? 'true' : 'false'}" aria-label="Toggle ${name}" tabindex="0"></div>`
+      : '';
+    const offlineBadge = offline ? '<span class="offline-badge">Offline</span>' : '';
+    const rename = (d.source === 'smart' || guestMode)
+      ? `<button type="button" class="device-rename-btn" data-rename-key="${key}" aria-label="Rename ${name}">Rename</button>`
+      : '';
+    const vendorLine = d.vendorName && d.vendorName !== d.name
+      ? `<div class="device-vendor">Original: ${escapeHtml(d.vendorName)}</div>`
+      : '';
+    const error = d.controlError
+      ? `<p class="device-inline-error" role="alert">${escapeHtml(d.controlError)}</p>`
+      : '';
+
     return `
-      <div class="device-card${onClass}${offlineClass}" data-device-key="${key}">
+      <div class="device-card${onClass}${offlineClass}" data-device-key="${key}" data-device-type="${escapeHtml(d.type || '')}" tabindex="0">
         <div class="device-card-header">
           <div class="device-icon">${getDeviceIcon(d.type)}</div>
-          <div class="toggle-switch${d.on ? ' on' : ''}" data-device-key="${key}" role="switch" aria-checked="${d.on ? 'true' : 'false'}" aria-label="Toggle ${name}" tabindex="0"></div>
+          <div class="device-card-badges">${offlineBadge}${toggle}</div>
         </div>
-        <div class="device-name">${name}</div>
+        <div class="device-name-row">
+          <div class="device-name">${name}</div>
+          ${rename}
+        </div>
+        ${vendorLine}
         <div class="device-room">${escapeHtml(d.room || 'Unassigned')}</div>
         ${provider}
         <div class="device-status">${escapeHtml(getStatusText(d))}</div>
         ${controls}
         ${assign}
+        ${error}
       </div>`;
   }
 
   function haActions(d) {
-    const listed = d.capabilities && Array.isArray(d.capabilities.actions) ? d.capabilities.actions : null;
+    const doc = haDoc(d);
+    const listed = doc && Array.isArray(doc.actions) ? doc.actions : null;
     if (listed && listed.length) return listed;
     const fallback = {
       light: ['turn_on', 'turn_off', 'toggle', 'set_brightness', 'set_color', 'set_color_temp'],
@@ -1205,17 +1531,11 @@
 
   function renderHaControls(d, key, name) {
     const actions = haActions(d);
-    const caps = d.capabilities || {};
+    const caps = haDoc(d);
     let html = '';
 
     if (d.type === 'light' || (d.type === 'fan' && actions.indexOf('set_brightness') !== -1)) {
-      const label = d.type === 'fan' ? 'Speed' : 'Brightness';
-      html += `
-        <div class="slider-control">
-          <label>${label}</label>
-          <input type="range" min="0" max="100" value="${Number(d.brightness) || 0}" data-device-key="${key}" data-prop="brightness" aria-label="${label} for ${name}">
-          <span class="slider-value">${Number(d.brightness) || 0}%</span>
-        </div>`;
+      html += renderBrightnessSlider(d, key, name, d.type === 'fan' ? 'Speed' : 'Brightness');
     }
 
     if (d.type === 'light' && actions.indexOf('set_color_temp') !== -1) {
@@ -1302,6 +1622,7 @@
 
   function getStatusText(d) {
     if (d.online === false) return 'Offline';
+    if (isSensorDevice(d)) return sensorStatusText(d);
     if (d.provider === 'homeassistant') {
       const caps = d.capabilities || {};
       if (d.type === 'lock') return d.on ? 'Locked' : 'Unlocked';
@@ -1317,15 +1638,20 @@
       if (d.type === 'fan') return d.on ? 'On · ' + (d.brightness || 0) + '%' : 'Off';
       if (d.type === 'switch') return d.on ? 'On' : 'Off';
     }
+    const flags = capabilityFlags(d);
+    if (flags && flags.power === false) return 'Online';
     if (!d.on) return 'Off';
+    const bright = d.brightness == null || d.brightness === '' ? null : d.brightness + '%';
     switch (d.type) {
-      case 'light': return 'On · ' + (d.brightness || 0) + '%';
+      case 'light': return bright ? 'On · ' + bright : 'On';
       case 'fan': return 'On · ' + (d.speed || '');
       case 'thermostat': return d.temp + '°F · ' + (d.mode || '');
       case 'plug': return 'On · ' + (d.powerDraw || 0) + 'W';
       case 'lock': return d.locked !== false ? 'Locked' : 'Unlocked';
       case 'speaker': return 'Playing';
-      default: return d.source === 'smart' ? 'On · ' + (d.brightness || 0) + '%' : 'On';
+      default:
+        if (d.source === 'smart' || flags) return bright ? 'On · ' + bright : 'On';
+        return 'On';
     }
   }
 
@@ -1345,23 +1671,20 @@
     });
 
     container.querySelectorAll('input[type="range"][data-prop="brightness"]').forEach(slider => {
-      slider.addEventListener('input', (e) => {
+      const onBrightness = () => {
         const device = findDeviceByKey(slider.dataset.deviceKey);
         if (!device) return;
-        device.brightness = parseInt(e.target.value, 10);
+        const range = brightnessRange(device);
+        if (!range) return;
+        const clamped = clampInt(slider.value, range.min, range.max);
+        if (String(clamped) !== String(slider.value)) slider.value = String(clamped);
+        slider.setAttribute('aria-valuenow', String(clamped));
         const valueEl = slider.parentElement.querySelector('.slider-value');
-        if (valueEl) valueEl.textContent = device.brightness + '%';
-        const card = slider.closest('.device-card');
-        if (card) {
-          const statusEl = card.querySelector('.device-status');
-          if (statusEl) statusEl.textContent = getStatusText(device);
-        }
-      });
-      slider.addEventListener('change', (e) => {
-        const device = findDeviceByKey(slider.dataset.deviceKey);
-        if (!device) return;
-        updateDevice(device, { brightness: parseInt(e.target.value, 10) }, { render: false });
-      });
+        scheduleRangeCommit(device, 'brightness', clamped, valueEl);
+      };
+      slider.addEventListener('input', onBrightness);
+      slider.addEventListener('change', onBrightness);
+      slider.addEventListener('click', (e) => e.stopPropagation());
     });
 
     container.querySelectorAll('.speed-btn[data-speed]').forEach(btn => {
@@ -1415,19 +1738,32 @@
       lockEl.style.cursor = 'pointer';
     });
 
-    container.querySelectorAll('input[type="range"][data-prop="colorTemp"], input[type="range"][data-prop="position"], input[type="range"][data-prop="volume"]').forEach(slider => {
-      slider.addEventListener('input', () => {
-        const suffix = slider.dataset.prop === 'colorTemp' ? 'K' : '%';
+    container.querySelectorAll('input[type="range"][data-prop="colorTemp"]').forEach(slider => {
+      const onTemp = () => {
+        const device = findDeviceByKey(slider.dataset.deviceKey);
+        if (!device) return;
+        const range = colorTempRange(device);
+        if (!range) return;
+        const clamped = clampInt(slider.value, range.min, range.max);
+        if (String(clamped) !== String(slider.value)) slider.value = String(clamped);
         const valueEl = slider.parentElement.querySelector('.slider-value');
-        if (valueEl) valueEl.textContent = slider.value + suffix;
+        scheduleRangeCommit(device, 'colorTemp', clamped, valueEl);
+      };
+      slider.addEventListener('input', onTemp);
+      slider.addEventListener('change', onTemp);
+      slider.addEventListener('click', (e) => e.stopPropagation());
+    });
+
+    container.querySelectorAll('input[type="range"][data-prop="position"], input[type="range"][data-prop="volume"]').forEach(slider => {
+      slider.addEventListener('input', () => {
+        const valueEl = slider.parentElement.querySelector('.slider-value');
+        if (valueEl) valueEl.textContent = slider.value + '%';
       });
       slider.addEventListener('change', () => {
         const device = findDeviceByKey(slider.dataset.deviceKey);
         if (!device) return;
         const number = parseInt(slider.value, 10);
-        if (slider.dataset.prop === 'colorTemp') {
-          updateDevice(device, { colorTemp: number, on: true }, { render: false });
-        } else if (slider.dataset.prop === 'position') {
+        if (slider.dataset.prop === 'position') {
           updateDevice(device, {
             smartAction: 'set_position',
             smartValue: number,
@@ -1449,14 +1785,17 @@
       input.addEventListener('change', () => {
         const device = findDeviceByKey(input.dataset.deviceKey);
         if (!device) return;
-        const hex = input.value;
+        const hex = String(input.value || '').toLowerCase();
+        if (!/^#[0-9a-f]{6}$/.test(hex)) return;
         const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-        updateDevice(device, {
+        const patch = {
           smartAction: 'set_color',
           smartValue: hex,
-          capabilities: { rgb_color: rgb },
+          color: { r: rgb[0], g: rgb[1], b: rgb[2], hex: hex },
           on: true,
-        });
+        };
+        if (device.provider === 'homeassistant') patch.capabilities = { rgb_color: rgb };
+        updateDevice(device, patch, { render: false }).then(() => refreshAllViews());
       });
     });
 
@@ -1513,12 +1852,501 @@
         updateDevice(device, { room: room });
       });
     });
+
+    container.querySelectorAll('[data-rename-key]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const device = findDeviceByKey(btn.dataset.renameKey);
+        if (!device) return;
+        openInlineRename(btn.closest('.device-name-row'), device);
+      });
+    });
+
+    container.querySelectorAll('.device-card[data-device-key]').forEach(card => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button, input, a, select, textarea, label, .toggle-switch, .lock-status')) return;
+        openDeviceDetail(card.dataset.deviceKey);
+      });
+      card.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.target !== card) return;
+        e.preventDefault();
+        openDeviceDetail(card.dataset.deviceKey);
+      });
+    });
+  }
+
+  function scheduleRangeCommit(device, prop, clamped, labelEl) {
+    const suffix = prop === 'brightness' ? '%' : 'K';
+    if (labelEl) labelEl.textContent = clamped + suffix;
+    const timers = prop === 'brightness' ? brightnessTimers : colorTempTimers;
+    clearTimeout(timers.get(device.key));
+    const timer = setTimeout(() => {
+      timers.delete(device.key);
+      const current = prop === 'brightness' ? device.brightness : device.colorTemp;
+      if (Number(current) === clamped) return;
+      const patch = prop === 'brightness'
+        ? { brightness: clamped }
+        : { colorTemp: clamped, on: true };
+      updateDevice(device, patch, { render: false }).then(() => {
+        if (!timers.has(device.key)) refreshAllViews();
+      });
+    }, CONTROL_DEBOUNCE_MS);
+    timers.set(device.key, timer);
+  }
+
+  function openInlineRename(row, device) {
+    if (!row || !device) return;
+    const inputId = 'rename-' + String(device.key).replace(/[^a-zA-Z0-9_-]/g, '');
+    const reset = device.vendorName
+      ? '<button type="button" data-reset-name>Reset</button>'
+      : '';
+    row.innerHTML = `
+      <form class="device-rename-form">
+        <label class="sr-only" for="${escapeHtml(inputId)}">Name for ${escapeHtml(device.name)}</label>
+        <input id="${escapeHtml(inputId)}" maxlength="100" value="${escapeHtml(device.name)}" aria-label="Device name">
+        <button type="submit">Save</button>
+        ${reset}
+        <button type="button" data-cancel-rename>Cancel</button>
+      </form>`;
+    const input = row.querySelector('input');
+    const form = row.querySelector('form');
+    if (input) {
+      input.focus();
+      input.select();
+      input.addEventListener('click', (e) => e.stopPropagation());
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          refreshAllViews();
+        }
+      });
+    }
+    if (form) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        commitRename(device, input ? input.value : '');
+      });
+    }
+    const resetBtn = row.querySelector('[data-reset-name]');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        commitRename(device, '');
+      });
+    }
+    const cancelBtn = row.querySelector('[data-cancel-rename]');
+    if (cancelBtn) {
+      cancelBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        refreshAllViews();
+      });
+    }
+  }
+
+  function commitRename(device, raw) {
+    const name = String(raw == null ? '' : raw).trim().slice(0, 100);
+    if (name && name === device.name) {
+      refreshAllViews();
+      return;
+    }
+    if (!name && (!device.vendorName || device.name === device.vendorName)) {
+      refreshAllViews();
+      return;
+    }
+    updateDevice(device, { name: name });
+  }
+
+  function bindDeviceDetail() {
+    const modal = document.getElementById('deviceDetailModal');
+    if (!modal || modal.dataset.bound === '1') return;
+    modal.dataset.bound = '1';
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeDeviceDetail();
+    });
+    const closeBtn = document.getElementById('deviceDetailClose');
+    if (closeBtn) closeBtn.addEventListener('click', closeDeviceDetail);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && openDetailKey) closeDeviceDetail();
+    });
+  }
+
+  function openDeviceDetail(key) {
+    const device = findDeviceByKey(key);
+    if (!device) return;
+    openDetailKey = device.key;
+    const modal = document.getElementById('deviceDetailModal');
+    if (modal) modal.hidden = false;
+    renderDeviceDetail();
+    const dialog = document.getElementById('deviceDetailDialog');
+    if (dialog) dialog.focus();
+  }
+
+  function closeDeviceDetail() {
+    openDetailKey = null;
+    const modal = document.getElementById('deviceDetailModal');
+    if (modal) modal.hidden = true;
+    const body = document.getElementById('deviceDetailBody');
+    if (body) body.innerHTML = '';
+  }
+
+  function segmentIndexList(seg) {
+    if (!seg || !seg.index) return [];
+    const min = Number(seg.index.min);
+    const max = Number(seg.index.max);
+    if (!Number.isFinite(min) || !Number.isFinite(max) || max < min || (max - min) > 200) return [];
+    const list = [];
+    for (let i = min; i <= max; i += 1) list.push(i);
+    return list;
+  }
+
+  function sceneEntry(device) {
+    const flags = capabilityFlags(device) || {};
+    const wantsScenes = !!flags.scenes;
+    const wantsDiy = !!flags.diy_scenes;
+    if (!wantsScenes && !wantsDiy) return { scenes: [], diy: [], ready: true, error: '', skipped: true };
+    const cached = sceneCache.get(device.key);
+    if (cached) return cached;
+    if (guestMode || device.source !== 'smart') {
+      const entry = {
+        scenes: wantsScenes ? (device.demoScenes || []) : [],
+        diy: wantsDiy ? (device.demoDiyScenes || []) : [],
+        ready: true,
+        error: '',
+      };
+      sceneCache.set(device.key, entry);
+      return entry;
+    }
+    const entry = { scenes: [], diy: [], ready: false, error: '' };
+    sceneCache.set(device.key, entry);
+    loadRemoteScenes(device, wantsScenes, wantsDiy).then(result => {
+      entry.scenes = result.scenes;
+      entry.diy = result.diy;
+      entry.error = result.error;
+      entry.ready = true;
+      if (openDetailKey === device.key) renderDeviceDetail();
+    });
+    return entry;
+  }
+
+  async function loadRemoteScenes(device, wantsScenes, wantsDiy) {
+    const id = encodeURIComponent(device.id);
+    const scenes = [];
+    const diy = [];
+    const errors = [];
+    if (wantsScenes) {
+      const result = await apiRequest('/smart/devices/' + id + '/scenes', { method: 'GET' });
+      if (!guestMode && result.ok && result.data && Array.isArray(result.data.scenes)) scenes.push.apply(scenes, result.data.scenes);
+      else if (!guestMode) errors.push(result.error || 'Could not load scenes.');
+    }
+    if (wantsDiy && !guestMode) {
+      const result = await apiRequest('/smart/devices/' + id + '/diy-scenes', { method: 'GET' });
+      if (result.ok && result.data && Array.isArray(result.data.diy_scenes)) diy.push.apply(diy, result.data.diy_scenes);
+      else errors.push(result.error || 'Could not load DIY scenes.');
+    }
+    return { scenes: scenes, diy: diy, error: errors.join(' ') };
+  }
+
+  function sceneIsActive(device, kind, scene, index) {
+    return chosenScene.get(device.key) === kind + ':' + index
+      || device.activeScene === kind + ':' + scene.name;
+  }
+
+  function renderSceneButtons(device, kind, scenes) {
+    return scenes.map((scene, index) => {
+      const active = sceneIsActive(device, kind, scene, index) ? ' active' : '';
+      const label = scene && scene.name ? scene.name : 'Scene';
+      return `<button type="button" class="scene-chip${active}" data-scene-kind="${kind}" data-scene-index="${index}">${escapeHtml(label)}</button>`;
+    }).join('');
+  }
+
+  async function refreshSmartDevice(device) {
+    if (guestMode || device.source !== 'smart') {
+      showToast('Sample data stays in this tab. Refresh uses the TwiLight API on a real account.', 'info');
+      return;
+    }
+    const result = await apiRequest('/smart/devices/' + encodeURIComponent(device.id) + '/refresh', {
+      method: 'POST',
+      body: '{}',
+    });
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      device.controlError = result.error || 'Could not refresh that device.';
+      showToast(device.controlError, 'error');
+      refreshAllViews();
+      return;
+    }
+    device.controlError = '';
+    if (result.data && result.data.device) mergeServerDevice(device, result.data.device);
+    sceneCache.delete(device.key);
+    showToast(result.data && result.data.cached ? 'State is up to date' : 'Device refreshed', 'success');
+    refreshAllViews();
+  }
+
+  function applySceneAction(device, kind, scene, index) {
+    const action = kind === 'diy' ? 'set_diy_scene' : 'set_scene';
+    chosenScene.set(device.key, kind + ':' + index);
+    if (guestMode || device.source !== 'smart') {
+      device.on = true;
+      device.activeScene = kind + ':' + (scene.name || '');
+      device.controlError = '';
+      showToast((scene.name || 'Scene') + ' saved in this demo.', 'info');
+      refreshAllViews();
+      return;
+    }
+    updateDevice(device, { smartAction: action, smartValue: scene.value, on: true });
+  }
+
+  function applySegmentAction(device, kind) {
+    const body = document.getElementById('deviceDetailBody');
+    const picked = (segmentSelection.get(device.key) || []).slice();
+    if (!picked.length) {
+      device.controlError = 'Pick at least one segment.';
+      showToast(device.controlError, 'error');
+      refreshAllViews();
+      return;
+    }
+    const flags = capabilityFlags(device) || {};
+    const seg = flags.segments || {};
+    let patch;
+    if (kind === 'color') {
+      const input = body && body.querySelector('[data-prop="segment-color"]');
+      const hex = String(input && input.value || '').toLowerCase();
+      if (!/^#[0-9a-f]{6}$/.test(hex)) {
+        device.controlError = 'Choose a segment color.';
+        showToast(device.controlError, 'error');
+        refreshAllViews();
+        return;
+      }
+      patch = {
+        smartAction: 'set_segment_color',
+        smartValue: { segment: picked, rgb: hex },
+        on: true,
+        color: { hex: hex },
+      };
+    } else {
+      const range = seg.brightness ? normalizeRange(seg.brightness, 0, 100) : { min: 0, max: 100 };
+      const input = body && body.querySelector('[data-prop="segment-brightness"]');
+      const brightness = clampInt(input ? input.value : range.max, range.min, range.max);
+      patch = {
+        smartAction: 'set_segment_brightness',
+        smartValue: { segment: picked, brightness: brightness },
+        on: true,
+      };
+    }
+    if (guestMode || device.source !== 'smart') {
+      applyDevicePatch(device, patch);
+      device.controlError = '';
+      showToast('Segments saved in this demo.', 'info');
+      refreshAllViews();
+      return;
+    }
+    updateDevice(device, patch);
+  }
+
+  function renderDeviceDetail() {
+    const body = document.getElementById('deviceDetailBody');
+    const modal = document.getElementById('deviceDetailModal');
+    if (!body || !modal) return;
+    const device = openDetailKey ? findDeviceByKey(openDetailKey) : null;
+    if (!device) {
+      closeDeviceDetail();
+      return;
+    }
+    const key = escapeHtml(device.key);
+    const name = escapeHtml(device.name);
+    const flags = capabilityFlags(device) || {};
+    const power = showsPower(device);
+    const sensor = isSensorDevice(device);
+    const range = brightnessRange(device);
+    const tempRange = colorTempRange(device);
+    const showColor = showsColorControl(device);
+    const scenes = sceneEntry(device);
+    const segments = flags.segments && typeof flags.segments === 'object' ? flags.segments : null;
+    const indexes = segments ? segmentIndexList(segments) : [];
+    const selected = segmentSelection.get(device.key) || [];
+    const showRefresh = device.provider === 'govee';
+    const vendor = device.vendorName
+      ? `<p class="device-vendor">Original name: ${escapeHtml(device.vendorName)}</p>`
+      : '';
+    const reset = device.vendorName
+      ? '<button type="button" class="btn-danger-quiet" data-detail-reset>Reset to original</button>'
+      : '';
+    const offline = device.online === false ? '<span class="offline-badge">Offline</span>' : '';
+    const error = device.controlError
+      ? `<p class="device-inline-error" role="alert">${escapeHtml(device.controlError)}</p>`
+      : '';
+    const toggle = power
+      ? `<div class="toggle-switch${device.on ? ' on' : ''}" data-device-key="${key}" role="switch" aria-checked="${device.on ? 'true' : 'false'}" aria-label="Toggle ${name}" tabindex="0"></div>`
+      : '';
+    let controls = '';
+    if (sensor) controls += renderSensorReadout(device);
+    if (range) controls += renderBrightnessSlider(device, key, name);
+    if (showColor) {
+      const hex = deviceColorHex(device);
+      controls += `
+        <div class="slider-control">
+          <label for="detail-color-${key}">Color</label>
+          <input type="color" id="detail-color-${key}" value="${hex}" data-device-key="${key}" data-prop="color" aria-label="Color for ${name}">
+        </div>`;
+    }
+    if (tempRange) {
+      const current = device.colorTemp == null ? Math.round((tempRange.min + tempRange.max) / 2) : clampInt(device.colorTemp, tempRange.min, tempRange.max);
+      controls += `
+        <div class="slider-control">
+          <label for="detail-temp-${key}">Color temperature</label>
+          <input type="range" id="detail-temp-${key}" min="${tempRange.min}" max="${tempRange.max}" step="1" value="${current}" data-device-key="${key}" data-prop="colorTemp" aria-label="Color temperature for ${name}">
+          <span class="slider-value">${current}K</span>
+        </div>`;
+    }
+    let sceneBlock = '';
+    if (!scenes.skipped) {
+      const sceneButtons = scenes.ready
+        ? (scenes.scenes.length ? renderSceneButtons(device, 'scene', scenes.scenes) : '<p class="device-detail-note">No scenes returned.</p>')
+        : '<p class="device-detail-note">Loading scenes…</p>';
+      const diyButtons = !flags.diy_scenes ? '' : (scenes.ready
+        ? (scenes.diy.length ? renderSceneButtons(device, 'diy', scenes.diy) : '<p class="device-detail-note">No DIY scenes returned.</p>')
+        : '<p class="device-detail-note">Loading DIY scenes…</p>');
+      const sceneError = scenes.error ? `<p class="device-inline-error" role="alert">${escapeHtml(scenes.error)}</p>` : '';
+      sceneBlock = `
+        <div class="device-detail-section">
+          <h4>Scenes</h4>
+          <div class="scene-chip-row">${sceneButtons}</div>
+          ${flags.diy_scenes ? `<h4>DIY scenes</h4><div class="scene-chip-row">${diyButtons}</div>` : ''}
+          ${sceneError}
+        </div>`;
+    }
+    let segmentBlock = '';
+    if (indexes.length && (segments.color || segments.brightness)) {
+      const boxes = indexes.map(index => {
+        const checked = selected.indexOf(index) !== -1 ? ' checked' : '';
+        return `<label class="segment-option"><input type="checkbox" data-segment-index="${index}"${checked}> ${index + 1}</label>`;
+      }).join('');
+      let segmentControls = '';
+      if (segments.color) {
+        segmentControls += `
+          <div class="slider-control">
+            <label for="segment-color-${key}">Segment color</label>
+            <input type="color" id="segment-color-${key}" value="${deviceColorHex(device)}" data-prop="segment-color" aria-label="Segment color">
+          </div>
+          <button type="button" class="btn-admin-primary" data-segment-apply="color">Set segment color</button>`;
+      }
+      if (segments.brightness) {
+        const bright = normalizeRange(segments.brightness, 0, 100);
+        segmentControls += `
+          <div class="slider-control">
+            <label for="segment-bright-${key}">Segment brightness</label>
+            <input type="range" id="segment-bright-${key}" min="${bright.min}" max="${bright.max}" step="1" value="${bright.max}" data-prop="segment-brightness" aria-label="Segment brightness">
+            <span class="slider-value">${bright.max}%</span>
+          </div>
+          <button type="button" class="btn-admin-primary" data-segment-apply="brightness">Set segment brightness</button>`;
+      }
+      segmentBlock = `
+        <div class="device-detail-section">
+          <h4>Segments</h4>
+          <p class="device-detail-note">Pick one or more segments, then set their color or brightness.</p>
+          <div class="segment-actions">
+            <button type="button" class="btn-sync-all" data-segment-all>Select all</button>
+            <button type="button" class="btn-sync-all" data-segment-clear>Clear</button>
+          </div>
+          <div class="segment-grid">${boxes}</div>
+          ${segmentControls}
+        </div>`;
+    }
+    const refreshBtn = showRefresh
+      ? '<button type="button" class="btn-sync-all" data-detail-refresh>Refresh state</button>'
+      : '';
+    body.innerHTML = `
+      <div class="device-detail-head">
+        <div class="device-icon">${getDeviceIcon(device.type)}</div>
+        <div>
+          <h3 id="deviceDetailTitle">${name}</h3>
+          <p class="device-detail-status">${escapeHtml(getStatusText(device))}</p>
+        </div>
+        ${offline}
+        ${toggle}
+      </div>
+      ${error}
+      <div class="device-detail-toolbar">${refreshBtn}</div>
+      ${controls ? `<div class="device-controls">${controls}</div>` : ''}
+      ${sceneBlock}
+      ${segmentBlock}
+      <form class="device-detail-rename" autocomplete="off">
+        <label for="detailDeviceName">Name</label>
+        <input id="detailDeviceName" maxlength="100" value="${name}" aria-label="Device name">
+        ${vendor}
+        <div class="device-rename-actions">
+          <button type="submit" class="btn-admin-primary">Save name</button>
+          ${reset}
+        </div>
+      </form>`;
+    attachDeviceListeners(body);
+    const form = body.querySelector('.device-detail-rename');
+    const nameInput = body.querySelector('#detailDeviceName');
+    if (form) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        commitRename(device, nameInput ? nameInput.value : '');
+      });
+    }
+    const resetBtn = body.querySelector('[data-detail-reset]');
+    if (resetBtn) resetBtn.addEventListener('click', () => commitRename(device, ''));
+    const refresh = body.querySelector('[data-detail-refresh]');
+    if (refresh) refresh.addEventListener('click', () => refreshSmartDevice(device));
+    body.querySelectorAll('[data-scene-kind]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.sceneKind === 'diy' ? 'diy' : 'scene';
+        const index = Number(btn.dataset.sceneIndex);
+        const list = kind === 'diy' ? scenes.diy : scenes.scenes;
+        const scene = list[index];
+        if (!scene) return;
+        applySceneAction(device, kind, scene, index);
+      });
+    });
+    body.querySelectorAll('[data-segment-index]').forEach(box => {
+      box.addEventListener('change', () => {
+        const picked = [];
+        body.querySelectorAll('[data-segment-index]').forEach(item => {
+          if (item.checked) picked.push(Number(item.dataset.segmentIndex));
+        });
+        segmentSelection.set(device.key, picked);
+      });
+    });
+    const selectAll = body.querySelector('[data-segment-all]');
+    if (selectAll) {
+      selectAll.addEventListener('click', () => {
+        segmentSelection.set(device.key, indexes.slice());
+        body.querySelectorAll('[data-segment-index]').forEach(box => { box.checked = true; });
+      });
+    }
+    const clearSeg = body.querySelector('[data-segment-clear]');
+    if (clearSeg) {
+      clearSeg.addEventListener('click', () => {
+        segmentSelection.set(device.key, []);
+        body.querySelectorAll('[data-segment-index]').forEach(box => { box.checked = false; });
+      });
+    }
+    body.querySelectorAll('[data-segment-apply]').forEach(btn => {
+      btn.addEventListener('click', () => applySegmentAction(device, btn.dataset.segmentApply));
+    });
+    const segmentSlider = body.querySelector('[data-prop="segment-brightness"]');
+    if (segmentSlider) {
+      segmentSlider.addEventListener('input', () => {
+        const valueEl = segmentSlider.parentElement.querySelector('.slider-value');
+        if (valueEl) valueEl.textContent = segmentSlider.value + '%';
+      });
+    }
   }
 
   function refreshAllViews() {
-    // Refresh current view content
     renderView(state.currentView);
     updateKPIs();
+    if (openDetailKey) renderDeviceDetail();
   }
 
   // =============================================
@@ -1672,11 +2500,14 @@
     const labels = {
       all: 'All', light: 'Lights', switch: 'Switches', fan: 'Fans', climate: 'Climate',
       thermostat: 'Thermostat', plug: 'Plugs', lock: 'Locks', cover: 'Covers',
-      media_player: 'Media', speaker: 'Speakers',
+      media_player: 'Media', speaker: 'Speakers', sensor: 'Sensors',
     };
-    const order = ['all', 'light', 'switch', 'fan', 'climate', 'thermostat', 'plug', 'lock', 'cover', 'media_player', 'speaker'];
+    const order = ['all', 'light', 'fan', 'thermostat', 'plug', 'lock', 'speaker', 'sensor', 'switch', 'climate', 'cover', 'media_player'];
     const present = { all: true };
-    state.devices.forEach(d => { present[d.type] = true; });
+    state.devices.forEach(d => { if (d.type) present[d.type] = true; });
+    Object.keys(present).forEach(t => {
+      if (order.indexOf(t) === -1) order.push(t);
+    });
     const types = order.filter(t => present[t]);
 
     // Room filters
@@ -1838,9 +2669,7 @@
 
   function commandsForDevice(device) {
     if (!device) return ['on', 'off', 'brightness', 'color_temp'];
-    if (device.source !== 'smart') return ['on', 'off', 'brightness', 'color_temp', 'toggle'];
-    if (device.provider === 'govee') return ['on', 'off', 'brightness', 'color_temp'];
-    if (device.provider === 'lifx') return ['on', 'off', 'brightness', 'color_temp', 'toggle'];
+    if (isSensorDevice(device)) return ['on'];
     if (device.provider === 'homeassistant') {
       const actions = haActions(device);
       const commands = [];
@@ -1851,11 +2680,40 @@
       if (actions.indexOf('toggle') !== -1) commands.push('toggle');
       return commands.length ? commands : ['on', 'off'];
     }
+    const flags = capabilityFlags(device);
+    if (flags) {
+      const commands = [];
+      if (flags.power !== false) {
+        commands.push('on', 'off');
+        if (device.provider === 'lifx') commands.push('toggle');
+        if (device.source !== 'smart' && device.provider !== 'govee') commands.push('toggle');
+      }
+      if (flags.brightness) commands.push('brightness');
+      if (flags.color_temp) commands.push('color_temp');
+      return commands.length ? commands : ['on', 'off'];
+    }
+    if (device.source !== 'smart') return ['on', 'off', 'brightness', 'color_temp', 'toggle'];
+    if (device.provider === 'govee') return ['on', 'off', 'brightness', 'color_temp'];
+    if (device.provider === 'lifx') return ['on', 'off', 'brightness', 'color_temp', 'toggle'];
     return ['on', 'off', 'brightness', 'color_temp'];
   }
 
+  function automationDevices() {
+    return state.devices.filter(device => !isSensorDevice(device));
+  }
+
+  function actionBounds(device, command) {
+    if (command === 'brightness') {
+      return brightnessRange(device) || { min: device && device.provider === 'govee' ? 1 : 0, max: 100 };
+    }
+    if (command === 'color_temp') return colorTempRange(device);
+    return null;
+  }
+
   function deviceOptionLabel(device) {
-    const source = device.source === 'smart' ? providerLabel(device.provider || 'smart') : 'Local';
+    const source = device.provider
+      ? providerLabel(device.provider)
+      : (device.source === 'smart' ? 'Smart' : 'Local');
     return source + ' · ' + device.name;
   }
 
@@ -1969,9 +2827,21 @@
           return 'action ' + (i + 1) + ': ' + action.command + ' needs a whole number';
         }
       }
+      const device = findDeviceByKey(action.device_key);
+      if (isSensorDevice(device)) return 'action ' + (i + 1) + ': a sensor cannot be an action target';
       if (action.command === 'brightness') {
         const value = Number(action.value);
-        if (value < 0 || value > 100) return 'action ' + (i + 1) + ': brightness must be from 0 to 100';
+        const range = actionBounds(device, 'brightness');
+        if (value < range.min || value > range.max) {
+          return 'action ' + (i + 1) + ': brightness must be an integer from ' + range.min + ' to ' + range.max;
+        }
+      }
+      if (action.command === 'color_temp') {
+        const value = Number(action.value);
+        const range = actionBounds(device, 'color_temp');
+        if (range && (value < range.min || value > range.max)) {
+          return 'action ' + (i + 1) + ': color temperature must be an integer from ' + range.min + ' to ' + range.max;
+        }
       }
     }
     return '';
@@ -2005,7 +2875,7 @@
     }
     const draft = automationDraft;
     const trigger = draft.trigger || { type: 'time', time: '19:00', days: WEEKDAYS.slice() };
-    const deviceOptions = state.devices.map(device =>
+    const deviceOptions = automationDevices().map(device =>
       `<option value="${escapeHtml(device.key)}">${escapeHtml(deviceOptionLabel(device))}</option>`
     ).join('');
     const actionRows = (draft.actions.length ? draft.actions : [{ device_key: '', command: 'on', value: '' }]).map((action, index) => {
@@ -2013,6 +2883,13 @@
       const commands = commandsForDevice(device);
       const selected = commands.indexOf(action.command) === -1 ? commands[0] : action.command;
       const needsValue = selected === 'brightness' || selected === 'color_temp';
+      const bounds = actionBounds(device, selected);
+      const boundAttrs = bounds ? ` min="${bounds.min}" max="${bounds.max}" step="1"` : '';
+      const placeholder = !needsValue
+        ? 'Value'
+        : (selected === 'color_temp'
+          ? (bounds ? bounds.min + '–' + bounds.max + ' K' : 'Kelvin')
+          : (bounds ? bounds.min + '–' + bounds.max : '0–100'));
       return `
         <div class="automation-action-row" data-action-row>
           <select class="setting-input" data-field="device" aria-label="Device for action ${index + 1}">
@@ -2022,7 +2899,7 @@
           <select class="setting-input" data-field="command" aria-label="Command for action ${index + 1}">
             ${commands.map(command => `<option value="${command}"${command === selected ? ' selected' : ''}>${command}</option>`).join('')}
           </select>
-          <input class="setting-input" data-field="value" type="number" inputmode="numeric" placeholder="${selected === 'color_temp' ? 'Kelvin' : '0–100'}" value="${escapeHtml(action.value)}" aria-label="Value for action ${index + 1}" ${needsValue ? '' : 'hidden'}>
+          <input class="setting-input" data-field="value" type="number" inputmode="numeric" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(action.value)}" aria-label="Value for action ${index + 1}"${boundAttrs} ${needsValue ? '' : 'hidden'}>
           <button type="button" class="btn-danger-quiet" data-remove-action>Remove</button>
         </div>`;
     }).join('');
@@ -2084,9 +2961,22 @@
   function syncActionValueField(row) {
     const command = row.querySelector('[data-field="command"]').value;
     const value = row.querySelector('[data-field="value"]');
+    const device = findDeviceByKey(row.querySelector('[data-field="device"]').value);
     const needs = command === 'brightness' || command === 'color_temp';
     value.hidden = !needs;
-    value.placeholder = command === 'color_temp' ? 'Kelvin' : '0–100';
+    const bounds = actionBounds(device, command);
+    if (bounds) {
+      value.min = String(bounds.min);
+      value.max = String(bounds.max);
+      value.step = '1';
+      value.placeholder = command === 'color_temp'
+        ? bounds.min + '–' + bounds.max + ' K'
+        : bounds.min + '–' + bounds.max;
+    } else {
+      value.removeAttribute('min');
+      value.removeAttribute('max');
+      value.placeholder = command === 'color_temp' ? 'Kelvin' : '0–100';
+    }
   }
 
   function refreshActionCommands(row) {
@@ -2489,9 +3379,8 @@
         showToast('Add or sync a device before creating an automation.', 'info');
       }
       automationDraft = blankAutomation();
-      if (state.devices[0]) {
-        automationDraft.actions[0].device_key = state.devices[0].key;
-      }
+      const first = automationDevices()[0];
+      if (first) automationDraft.actions[0].device_key = first.key;
       automationEditorKey += 1;
       renderAutomationEditor();
     });
@@ -3109,9 +3998,9 @@
       devices: state.devices.map(d => Object.assign({}, d, {
         key: 'local:' + d.id,
         source: 'local',
-        online: true,
-        provider: null,
-        model: '',
+        online: d.online !== false,
+        provider: d.provider || null,
+        model: d.model || '',
         favoriteKnown: true,
       })),
       rooms: state.rooms.map(r => Object.assign({}, r)),
@@ -3157,17 +4046,42 @@
   function mapSmartDevice(row) {
     const hasFavorite = Object.prototype.hasOwnProperty.call(row, 'favorite');
     const room = row.room && String(row.room).trim();
-    const caps = row.raw_capabilities && typeof row.raw_capabilities === 'object' ? row.raw_capabilities : {};
+    const raw = row.raw_capabilities && typeof row.raw_capabilities === 'object' ? row.raw_capabilities : {};
+    const flags = flagsFromRow(row);
+    const stateDoc = row.state && typeof row.state === 'object' ? row.state : null;
+    const haCapabilities = row.provider === 'homeassistant' && raw && !Array.isArray(raw) ? raw : null;
+    let online = !(row.is_online === false || row.is_online === 0);
+    if (stateDoc && stateDoc.online != null) online = !!stateDoc.online;
+    let on = !!row.is_on;
+    if (stateDoc && stateDoc.power != null) on = !!stateDoc.power;
+    if (flags && flags.power === false) on = false;
+    let brightness = row.brightness;
+    if (stateDoc && stateDoc.brightness != null) brightness = stateDoc.brightness;
+    if (flags && !flags.brightness) brightness = null;
+    else if (brightness == null) brightness = 0;
+    let colorTemp = row.color_temp;
+    if (stateDoc && stateDoc.color_temp != null) colorTemp = stateDoc.color_temp;
+    if (flags && !flags.color_temp) colorTemp = null;
+    const color = row.color && typeof row.color === 'object'
+      ? row.color
+      : (stateDoc && stateDoc.color && typeof stateDoc.color === 'object' ? stateDoc.color : null);
+    const temperature = row.temperature != null ? row.temperature : (stateDoc ? stateDoc.temperature : null);
+    const humidity = row.humidity != null ? row.humidity : (stateDoc ? stateDoc.humidity : null);
     return {
       key: 'smart:' + row.id,
       source: 'smart',
       id: row.id,
       name: row.name || 'Smart device',
+      vendorName: row.vendor_name || row.name || '',
+      goveeType: row.govee_type || '',
       room: room || 'Unassigned',
       type: row.type || 'light',
-      on: !!row.is_on,
-      brightness: row.brightness == null ? 0 : row.brightness,
-      colorTemp: row.color_temp == null ? 0 : row.color_temp,
+      on: on,
+      brightness: brightness,
+      colorTemp: colorTemp == null ? null : colorTemp,
+      color: color,
+      temperature: temperature,
+      humidity: humidity,
       speed: row.speed || 'Off',
       temp: row.temp == null ? 72 : row.temp,
       mode: row.mode || 'Auto',
@@ -3178,8 +4092,10 @@
       provider: row.provider || '',
       model: row.model || '',
       externalId: row.external_id || '',
-      capabilities: caps,
-      online: !(row.is_online === false || row.is_online === 0),
+      capabilities: flags || haCapabilities || {},
+      haCapabilities: haCapabilities,
+      state: stateDoc,
+      online: online,
     };
   }
 
@@ -3308,12 +4224,25 @@
     delete next.smartAction;
     delete next.smartValue;
     delete next.capabilities;
+    delete next.name;
     Object.assign(device, next);
     if (patch.capabilities) {
       device.capabilities = Object.assign({}, device.capabilities || {}, patch.capabilities);
     }
     if (patch.room !== undefined) {
       device.room = String(patch.room || '').trim() || 'Unassigned';
+    }
+    if (patch.name !== undefined) {
+      const trimmed = String(patch.name).trim().slice(0, 100);
+      device.name = trimmed || device.vendorName || device.name;
+    }
+    if (patch.brightness != null && brightnessRange(device)) {
+      const range = brightnessRange(device);
+      device.brightness = clampInt(patch.brightness, range.min, range.max);
+    }
+    if (patch.colorTemp != null && colorTempRange(device)) {
+      const range = colorTempRange(device);
+      device.colorTemp = clampInt(patch.colorTemp, range.min, range.max);
     }
   }
 
@@ -3338,11 +4267,14 @@
     await enqueueDeviceWrite(device.key, async () => {
       let result;
       const smartAction = patch.smartAction;
-      const meta = device.source === 'smart' && !smartAction && (patch.room !== undefined || patch.favorite !== undefined);
+      const meta = device.source === 'smart' && !smartAction && (
+        patch.room !== undefined || patch.favorite !== undefined || patch.name !== undefined
+      );
       if (meta) {
         const body = {};
         if (patch.room !== undefined) body.room = device.room === 'Unassigned' ? '' : device.room;
         if (patch.favorite !== undefined) body.favorite = !!device.favorite;
+        if (patch.name !== undefined) body.name = String(patch.name).trim().slice(0, 100);
         result = await apiRequest('/smart/devices/' + encodeURIComponent(device.id), {
           method: 'PATCH',
           body: JSON.stringify(body),
@@ -3350,13 +4282,19 @@
       } else if (device.source === 'smart') {
         let action = smartAction || null;
         let value = patch.smartValue;
-        if (!action && 'on' in patch) action = patch.on ? 'turn_on' : 'turn_off';
-        else if (!action && 'brightness' in patch) {
+        if (!action && 'on' in patch) {
+          if (!showsPower(device)) return;
+          action = patch.on ? 'turn_on' : 'turn_off';
+        } else if (!action && 'brightness' in patch) {
+          const range = brightnessRange(device);
+          if (!range) return;
           action = 'set_brightness';
-          value = patch.brightness;
+          value = clampInt(patch.brightness, range.min, range.max);
         } else if (!action && 'colorTemp' in patch) {
+          const range = colorTempRange(device);
+          if (!range) return;
           action = 'set_color_temp';
-          value = patch.colorTemp;
+          value = clampInt(patch.colorTemp, range.min, range.max);
         }
         if (!action) return;
         const payload = { device_id: device.id, action: action };
@@ -3395,17 +4333,22 @@
         return;
       }
       if (!result.ok) {
+        const message = result.error || 'Could not update that device.';
         Object.assign(device, before);
+        device.controlError = message;
         syncRoomsFromDevices();
         refreshAllViews();
-        showToast(result.error || 'Could not update that device.', 'error');
-        return;
+        showToast(message, 'error');
+        return result;
       }
+      device.controlError = '';
       if (result.data && result.data.device) {
         mergeServerDevice(device, result.data.device);
+        device.controlError = '';
         syncRoomsFromDevices();
         if (options.render !== false) refreshAllViews();
       }
+      return result;
     });
   }
 
@@ -3866,6 +4809,7 @@
     initLocationForm();
     initAutomationUi();
     bindSyncButton();
+    bindDeviceDetail();
     applyInviteFromUrl();
 
     // Deep link: sample home only. Do not call /auth/me or anything else.
