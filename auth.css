@@ -287,6 +287,31 @@
   line-height: 1.45;
 }
 
+.auth-inline-link {
+  display: inline-flex;
+  align-items: center;
+  margin-top: var(--space-2);
+  padding: var(--space-1) 0;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 44px;
+}
+
+.auth-inline-link:hover {
+  color: var(--color-accent-hover);
+}
+
+.auth-back-link {
+  margin-top: var(--space-4);
+}
+
 .auth-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--color-text);
