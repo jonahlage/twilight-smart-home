@@ -2,14 +2,16 @@
 
 A smart home dashboard that runs in the browser.
 
-[Promo video](https://jonahlage.github.io/twilight-smart-home/twilight-promo.mp4) (about 16 MB).
+[Promo video](https://twilighthome.app/twilight-promo.mp4) (about 16 MB).
 
 ## Links
 
-- **Live app:** [jonahlage.github.io/twilight-smart-home](https://jonahlage.github.io/twilight-smart-home/) — sign up and sign in against the hosted API. **Try the demo** is on that screen.
-- **Guest demo:** [jonahlage.github.io/twilight-smart-home/?demo=1](https://jonahlage.github.io/twilight-smart-home/?demo=1) — opens the sample home immediately and does not call the API. **Sign in** on that screen returns to the live app.
+- **Live app:** [twilighthome.app](https://twilighthome.app/) — sign up and sign in against the hosted API. **Try the demo** is on that screen.
+- **Guest demo:** [twilighthome.app/?demo=1](https://twilighthome.app/?demo=1) — opens the sample home immediately and does not call the API. **Sign in** on that screen returns to the live app.
 
-The hosted API is `https://twilight-api-production-553ca0b4.up.railway.app/api`.
+The hosted API is `https://api.twilighthome.app/api`.
+
+The previous GitHub Pages address, `https://jonahlage.github.io/twilight-smart-home/`, redirects to `https://twilighthome.app/`.
 
 ## Try the demo
 
@@ -32,11 +34,11 @@ The hosted API is `https://twilight-api-production-553ca0b4.up.railway.app/api`.
 
 **Forgot password?** on sign-in emails a reset link (`POST /api/auth/forgot`). The screen always shows the same success sentence. A link such as `?reset=<token>` opens a new-password form (`POST /api/auth/reset`). After it succeeds, the token is removed from the address bar and the user signs in. `?invite=` and `?demo=1` still work. The demo never calls the API.
 
-Sign-up asks for an invite code. Most people need one, and the API returns an error when a code is missing, invalid, expired, or already used. The bootstrap admin email can register once with the field left blank. A link such as `https://jonahlage.github.io/twilight-smart-home/?invite=CODE` opens sign-up with the code filled in. The UI has dark and light themes and works on desktop, tablet, and mobile.
+Sign-up asks for an invite code. Most people need one, and the API returns an error when a code is missing, invalid, expired, or already used. The bootstrap admin email can register once with the field left blank. A link such as `https://twilighthome.app/?invite=CODE` opens sign-up with the code filled in. The UI has dark and light themes and works on desktop, tablet, and mobile.
 
 ## Connecting an API
 
-This repository is the static frontend. `PRODUCTION_API_BASE` at the top of `app.js` is the production API root, with no trailing slash. It is set to `https://twilight-api-production-553ca0b4.up.railway.app/api`, which is what the live demo uses for sign-up and sign-in. Set it to an empty string to turn remote calls off.
+This repository is the static frontend. `PRODUCTION_API_BASE` at the top of `app.js` is the production API root, with no trailing slash. It is set to `https://api.twilighthome.app/api`, which is what the live site uses for sign-up and sign-in. Set it to an empty string to turn remote calls off.
 
 - A page served from `localhost`, `127.0.0.1`, or `::1` always calls `http://localhost:5000/api`.
 - Any other host uses `PRODUCTION_API_BASE`.
@@ -46,11 +48,11 @@ Auth routes are `POST /api/auth/register` (`invite_code` is sent when the field 
 
 After sign-in the dashboard loads `GET /api/devices` and `GET /api/smart/devices`. Local device controls use `PUT /api/devices/<id>`. Govee and LIFX controls use `POST /api/smart/control` with `{device_id, action, value}`. Brightness is an integer inside `capabilities.brightness` (1–100 on these Govee lights, never 0). Color, color temperature, scenes, DIY scenes, and segments use the actions from that same route. A synced device's room, favorite, and display name use `PATCH /api/smart/devices/<id>`. `{name: ""}` clears a custom name so the label is `vendor_name` again. Govee state refresh is `POST /api/smart/devices/<id>/refresh`. Scene lists load from `GET /api/smart/devices/<id>/scenes` and `GET /api/smart/devices/<id>/diy-scenes` when the detail panel opens. New accounts are not seeded with sample devices.
 
-Admin routes, used only when `is_admin` is true, are `POST /api/admin/invites` with optional `{expires_in_days}` (response `{code, expires_at}`), `GET /api/admin/invites`, `DELETE /api/admin/invites/<code>`, `GET /api/admin/users`, `DELETE /api/admin/users/<id>`, and `POST /api/admin/users/<id>/reset`. A 503 on that reset route is shown as "Email isn't set up yet". Invite links use the GitHub Pages URL plus `?invite=`. If one of these routes is not deployed yet, the screen says so instead of failing silently. A missing, invalid, expired, or already used invite code shows the API's error message.
+Admin routes, used only when `is_admin` is true, are `POST /api/admin/invites` with optional `{expires_in_days}` (response `{code, expires_at}`), `GET /api/admin/invites`, `DELETE /api/admin/invites/<code>`, `GET /api/admin/users`, `DELETE /api/admin/users/<id>`, and `POST /api/admin/users/<id>/reset`. A 503 on that reset route is shown as "Email isn't set up yet". Invite links use `https://twilighthome.app/` plus `?invite=`. If one of these routes is not deployed yet, the screen says so instead of failing silently. A missing, invalid, expired, or already used invite code shows the API's error message.
 
 Home location is `GET` and `PUT /api/me/location` with `{latitude, longitude, timezone}`. Automations are `GET` and `POST /api/automations`, `PUT` and `DELETE /api/automations/<id>`, `GET /api/automations/<id>/runs`, and `POST /api/automations/<id>/run`. Home Assistant uses the same smart-device routes as Govee and LIFX, with `POST /api/smart/connect` body `{provider: "homeassistant", base_url, api_key}`.
 
-The backend is private and is not part of this repo. It hashes new passwords with bcrypt (older PBKDF2-HMAC-SHA256 hashes still verify), stores Govee and LIFX provider keys as Fernet tokens, rate-limits login and registration by IP, and uses a CORS allowlist. A series of bad passwords limits that IP for that email. It does not lock the account for every client. The allowlist covers the GitHub Pages origin, local development hosts, and any extra origins configured on the server.
+The backend is private and is not part of this repo. It hashes new passwords with bcrypt (older PBKDF2-HMAC-SHA256 hashes still verify), stores Govee and LIFX provider keys as Fernet tokens, rate-limits login and registration by IP, and uses a CORS allowlist. A series of bad passwords limits that IP for that email. It does not lock the account for every client. The allowlist needs the public site origin `https://twilighthome.app`, plus local development hosts and any extra origins configured on the server.
 
 ## Project files
 
@@ -60,6 +62,7 @@ The backend is private and is not part of this repo. It hashes new passwords wit
 - `auth.css` — Sign-in layout
 - `base.css` — Reset and focus styles
 - `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`
+- `CNAME` — GitHub Pages custom domain (`twilighthome.app`). The site is served at `/` on that host.
 
 ## Smart device providers
 
