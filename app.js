@@ -2044,8 +2044,9 @@
           <label for="automationTrigger">Trigger</label>
           <select id="automationTrigger" data-field="trigger-type">
             <option value="time"${trigger.type !== 'sun' ? ' selected' : ''}>Clock time</option>
-            <option value="sun"${trigger.type === 'sun' ? ' selected' : ''}>Sunrise or sunset</option>
+            <option value="sun"${trigger.type === 'sun' ? ' selected' : ''}${sunTriggersAllowed() ? '' : ' disabled'}>Sunrise or sunset</option>
           </select>
+          <p class="automation-summary" data-sun-blocked ${sunTriggersAllowed() ? 'hidden' : ''}>Sunrise and sunset need a saved latitude, longitude, and time zone. <a href="#settings">Set it in Settings</a></p>
         </div>
         <div class="trigger-fields" data-time-fields ${trigger.type === 'sun' ? 'hidden' : ''}>
           <input data-field="time" type="time" value="${escapeHtml(trigger.time || '19:00')}" aria-label="Time">
@@ -2111,6 +2112,10 @@
     });
     const typeSelect = form.querySelector('[data-field="trigger-type"]');
     typeSelect.addEventListener('change', () => {
+      if (typeSelect.value === 'sun' && !sunTriggersAllowed()) {
+        typeSelect.value = 'time';
+        showAutomationError('Save a home location in Settings before using sunrise or sunset.');
+      }
       const sun = typeSelect.value === 'sun';
       form.querySelector('[data-time-fields]').hidden = sun;
       form.querySelector('[data-sun-fields]').hidden = !sun;
@@ -2150,6 +2155,10 @@
 
   async function saveAutomationFromForm(form) {
     const draft = readAutomationDraft(form);
+    if (draft.trigger.type === 'sun' && !sunTriggersAllowed()) {
+      showAutomationError('Save a home location in Settings before using sunrise or sunset.');
+      return;
+    }
     const problem = validateAutomationDraft(draft);
     if (problem) {
       showAutomationError(problem);
@@ -2407,21 +2416,31 @@
     await loadAutomations();
   }
 
+  function locationIsSaved() {
+    if (!homeLocation || !homeLocation.timezone) return false;
+    const latitude = Number(homeLocation.latitude);
+    const longitude = Number(homeLocation.longitude);
+    return Number.isFinite(latitude) && Number.isFinite(longitude);
+  }
+
+  function sunTriggersAllowed() {
+    return locationIsSaved();
+  }
+
   function renderAutomationNote() {
     const note = document.getElementById('automationLocationNote');
     if (!note) return;
-    if (guestMode) {
-      note.hidden = false;
-      note.textContent = 'Sample rules for this tab. Sunset lights and the morning routine stay in the browser and are not saved on a server.';
-      return;
-    }
-    if (homeLocation && homeLocation.timezone) {
-      note.hidden = false;
-      note.textContent = 'Schedules use ' + homeLocation.timezone + '.';
-      return;
-    }
     note.hidden = false;
-    note.textContent = 'Save a home location in Settings before these can run on a schedule. You can still create them and use Run now.';
+    if (guestMode) {
+      const zone = locationIsSaved() ? homeLocation.timezone : 'America/Chicago';
+      note.innerHTML = 'Times are in ' + escapeHtml(zone) + '. <a href="#settings">Change location</a> Sample rules stay in this tab and are not saved on a server.';
+      return;
+    }
+    if (locationIsSaved()) {
+      note.innerHTML = 'Times are in ' + escapeHtml(homeLocation.timezone) + '. <a href="#settings">Change location</a>';
+      return;
+    }
+    note.innerHTML = 'Set a home location in <a href="#settings">Settings</a> so clock times use your time zone. Sunrise and sunset stay unavailable until a latitude, longitude, and time zone are saved.';
   }
 
   async function loadAutomations() {

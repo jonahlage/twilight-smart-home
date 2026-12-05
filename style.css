@@ -2427,6 +2427,12 @@ html, body {
   font-size: var(--text-sm);
 }
 
+.home-inline-note a,
+.automation-summary a {
+  color: var(--color-accent);
+  font-weight: 600;
+}
+
 .device-card.offline {
   opacity: 0.72;
 }
