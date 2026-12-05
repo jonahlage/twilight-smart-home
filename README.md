@@ -1,41 +1,58 @@
 # TwiLight Smart Home
 
-A modern, secure smart home dashboard for controlling and monitoring smart devices.
+A smart home dashboard that runs in the browser.
+
+**Live demo:** [jonahlage.github.io/twilight-smart-home](https://jonahlage.github.io/twilight-smart-home/)
+
+Open that page and choose **Try the demo**. No account and no server are required. [Promo video](https://jonahlage.github.io/twilight-smart-home/twilight-promo.mp4) (about 16 MB).
+
+## Try the demo
+
+- **Try the demo** opens the full dashboard: devices, rooms, scenes, automations, and energy charts.
+- Sample data stays in that browser tab. Nothing is sent to a server. **Exit demo** returns to sign-in.
+- Govee and LIFX connect, sync, and control need a signed-in account and the API. In the demo those actions say so and do not call the network.
+- If no API is configured, or the server cannot be reached, sign-in explains that and points to the demo instead of a generic network error.
 
 ## Features
 
-- **Dashboard** — Real-time overview with favorite devices, rooms, scenes, and KPIs
-- **Device Control** — Toggle, dim, and adjust 20+ device types (lights, fans, thermostats, plugs, locks)
-- **Smart Integrations** — Connect Govee and LIFX devices via free APIs
-- **Scenes & Automations** — Pre-built routines like Movie Night, Good Morning, Away Mode
-- **Energy Monitoring** — Track usage with interactive charts and cost breakdowns
-- **Secure Auth** — Sign in/sign up with password strength validation and session management
-- **Dark/Light Mode** — Full theme support with twilight-inspired design tokens
-- **Responsive** — Works on desktop, tablet, and mobile
+Seven views:
 
-## Architecture
+- **Dashboard** — Favorite devices, rooms, scenes, and quick stats
+- **Rooms** — Devices grouped by room
+- **Devices** — 20 sample devices across six types: light, fan, plug, speaker, thermostat, and lock. Toggle, dim, and adjust them on the page.
+- **Scenes** — Routines such as Movie Night, Good Morning, Away Mode, and Bedtime
+- **Automations** — Sample rules such as sunset lights and a morning routine
+- **Energy** — Usage charts and a cost breakdown
+- **Settings** — Home details, plus Govee and LIFX when a real account is signed in
 
-This is the **frontend** (public) repository containing the UI:
+Sign-in and sign-up work when an API is available. The UI has dark and light themes and works on desktop, tablet, and mobile.
 
-- `index.html` — Dashboard layout with auth screen, sidebar nav, and 7 views
-- `app.js` — Client-side logic, auth flow, device management, smart device controls
-- `style.css` — Design system with twilight color tokens and dark/light mode
-- `auth.css` — Split-layout authentication page styles
-- `base.css` — CSS resets and accessibility foundations
+## Connecting an API
 
-The **backend API** lives in a separate private repository: [`twilight-api`](https://github.com/jonahlage/twilight-api)
+This repository is the static frontend. The live demo does not include a public API.
 
-## Smart Device Providers
+`PRODUCTION_API_BASE` at the top of `app.js` is the production API root, with no trailing slash. Example: `https://api.example.com/api`. Leave it as an empty string for the GitHub Pages preview.
 
-| Provider | Features | API |
-|----------|----------|-----|
-| **Govee** | LED lights, strips, home devices | Free tier |
-| **LIFX** | WiFi light bulbs and strips | Free tier |
+- A page served from `localhost`, `127.0.0.1`, or `::1` always calls `http://localhost:5000/api`.
+- Any other host uses `PRODUCTION_API_BASE`.
+- An `http://` value is ignored on an HTTPS page, so GitHub Pages does not make mixed-content requests when no public API is set.
 
-## Security
+Auth routes are `/api/auth/register`, `/api/auth/login`, `/api/auth/logout`, and `/api/auth/me`. A signed-in token stays in memory for the tab and is not written to `localStorage`.
 
-- No sensitive data in this public repo
-- API keys are encrypted at rest on the backend
-- Session-based auth with PBKDF2-SHA256
-- Rate limiting and account lockout protection
-- No localStorage (sandboxed environment)
+The backend is private and is not part of this repo. It hashes new passwords with bcrypt (older PBKDF2-HMAC-SHA256 hashes still verify), stores Govee and LIFX provider keys as Fernet tokens, rate-limits login and registration by IP, and uses a CORS allowlist. A series of bad passwords limits that IP for that email. It does not lock the account for every client. The allowlist covers the GitHub Pages origin, local development hosts, and any extra origins configured on the server.
+
+## Project files
+
+- `index.html` — Auth screen, sidebar, and the seven views
+- `app.js` — Auth, demo mode, devices, and smart-device controls
+- `style.css` — Twilight tokens and the dark/light theme
+- `auth.css` — Sign-in layout
+- `base.css` — Reset and focus styles
+- `favicon.svg`, `favicon.ico`, `apple-touch-icon.png`
+
+## Smart device providers
+
+| Provider | What it covers |
+|----------|----------------|
+| Govee | LED lights, strips, and other home devices (free tier) |
+| LIFX | Wi-Fi bulbs and strips (free tier) |
