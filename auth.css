@@ -280,6 +280,18 @@
   box-shadow: 0 0 0 3px oklch(0.78 0.15 75 / 0.15);
 }
 
+.auth-field-hint {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.45;
+}
+
+.auth-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: var(--color-text);
+}
+
 .auth-field input:invalid:not(:placeholder-shown):not(:focus) {
   border-color: var(--color-danger);
 }

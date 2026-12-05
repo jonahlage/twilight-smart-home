@@ -31,6 +31,59 @@
   let authToken = null;
   let currentUser = null;
   let guestMode = false;
+  let homeReady = true;
+  let homeLoadError = '';
+  let homeLoadGen = 0;
+  let smartFavoriteSupported = true;
+  let smartListMissingNoted = false;
+  let sampleSnapshot = null;
+  const deviceWriteChain = new Map();
+
+  // Tab session only. A refresh keeps the sign-in; closing the tab drops it.
+  const SESSION_STORAGE_KEY = 'twilight.session';
+  const PAGES_APP_URL = 'https://jonahlage.github.io/twilight-smart-home/';
+
+  function readStoredSession() {
+    try {
+      const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.token !== 'string' || !parsed.token) return null;
+      return parsed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeStoredSession(token, user) {
+    if (!token) return;
+    try {
+      sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify({
+        token: token,
+        user: user || null,
+      }));
+    } catch (_) {
+      // Private mode can block storage. The tab still works until refresh.
+    }
+  }
+
+  function clearStoredSession() {
+    try {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch (_) {
+      // Ignore storage failures. Memory is cleared by the caller.
+    }
+  }
+
+  function inviteCodeFromUrl() {
+    return (new URLSearchParams(location.search).get('invite') || '').trim();
+  }
+
+  function inviteLink(code) {
+    const url = new URL(PAGES_APP_URL);
+    url.searchParams.set('invite', code);
+    return url.toString();
+  }
 
   const AUTH_NOTE_UNCONFIGURED =
     'This preview is not connected to a server. Sign in needs the TwiLight API. Try the demo to open the dashboard with sample data.';
@@ -38,30 +91,6 @@
     "Can't reach the TwiLight server. Try the demo to open the dashboard with sample data.";
   const DEMO_INTEGRATION_MESSAGE =
     'Govee and LIFX need a real account and the TwiLight API. This demo keeps changes in your browser.';
-
-  // Default devices to create for new users
-  const DEFAULT_DEVICES = [
-    { name: 'Main Light', room: 'Living Room', type: 'light', is_on: true, brightness: 80, color_temp: 65, favorite: true },
-    { name: 'Floor Lamp', room: 'Living Room', type: 'light', is_on: false, brightness: 50, color_temp: 50, favorite: false },
-    { name: 'Smart Speaker', room: 'Living Room', type: 'speaker', is_on: true, favorite: false },
-    { name: 'TV', room: 'Living Room', type: 'plug', is_on: false, power_draw: 0, favorite: false },
-    { name: 'Ceiling Fan', room: 'Living Room', type: 'fan', is_on: true, speed: 'Med', favorite: false },
-    { name: 'Bedroom Fan', room: 'Bedroom', type: 'fan', is_on: true, speed: 'Low', favorite: true },
-    { name: 'Bedside Lamp', room: 'Bedroom', type: 'light', is_on: false, brightness: 40, color_temp: 30, favorite: false },
-    { name: 'Smart Alarm', room: 'Bedroom', type: 'plug', is_on: true, power_draw: 2, favorite: false },
-    { name: 'Kitchen Light', room: 'Kitchen', type: 'light', is_on: true, brightness: 100, color_temp: 80, favorite: true },
-    { name: 'Coffee Maker', room: 'Kitchen', type: 'plug', is_on: false, power_draw: 0, favorite: false },
-    { name: 'Dishwasher', room: 'Kitchen', type: 'plug', is_on: true, power_draw: 120, favorite: false },
-    { name: 'Under-Cabinet LEDs', room: 'Kitchen', type: 'light', is_on: true, brightness: 60, color_temp: 70, favorite: false },
-    { name: 'Exhaust Fan', room: 'Bathroom', type: 'fan', is_on: false, speed: 'Off', favorite: false },
-    { name: 'Vanity Light', room: 'Bathroom', type: 'light', is_on: false, brightness: 70, color_temp: 60, favorite: false },
-    { name: 'Thermostat', room: 'Living Room', type: 'thermostat', is_on: true, temp: 72, mode: 'Auto', favorite: true },
-    { name: 'Smart Plug', room: 'Office', type: 'plug', is_on: true, power_draw: 85, favorite: true },
-    { name: 'Front Door Lock', room: 'Hallway', type: 'lock', is_on: true, locked: true, favorite: true },
-    { name: 'Desk Lamp', room: 'Office', type: 'light', is_on: true, brightness: 90, color_temp: 75, favorite: false },
-    { name: 'Monitor', room: 'Office', type: 'plug', is_on: true, power_draw: 45, favorite: false },
-    { name: 'Air Purifier', room: 'Office', type: 'fan', is_on: false, speed: 'Off', favorite: false },
-  ];
 
   // =============================================
   // AUTH API CALLS
@@ -98,11 +127,20 @@
         ...options,
         headers,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        return { ok: false, status: res.status, error: data.error || 'Request failed' };
+      const text = await res.text();
+      let data = {};
+      if (text) {
+        try {
+          data = JSON.parse(text);
+        } catch (_) {
+          data = { error: 'Unexpected response from the server.' };
+        }
       }
-      return { ok: true, status: res.status, data };
+      if (!res.ok) {
+        const error = (data && data.error) || (res.status === 404 ? 'Not found' : 'Request failed');
+        return { ok: false, status: res.status, error: error, data: data };
+      }
+      return { ok: true, status: res.status, data: data };
     } catch (err) {
       return offlineResult(
         isAuthPath(path)
@@ -112,10 +150,15 @@
     }
   }
 
-  async function registerUser(email, password, displayName) {
+  async function registerUser(email, password, displayName, inviteCode) {
     return apiRequest('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password, display_name: displayName }),
+      body: JSON.stringify({
+        email: email,
+        password: password,
+        display_name: displayName,
+        invite_code: inviteCode,
+      }),
     });
   }
 
@@ -134,21 +177,9 @@
     return apiRequest('/auth/me', { method: 'GET' });
   }
 
-  async function createDeviceAPI(device) {
-    return apiRequest('/devices', {
-      method: 'POST',
-      body: JSON.stringify(device),
-    });
-  }
-
-  async function seedDefaultDevices() {
-    // Create all default devices in parallel
-    const promises = DEFAULT_DEVICES.map(d => createDeviceAPI(d));
-    try {
-      await Promise.all(promises);
-    } catch (_) {
-      // Silently fail — devices can be added later
-    }
+  function routeMissingMessage(result, missing) {
+    if (result && result.status === 404) return missing;
+    return (result && result.error) || 'Request failed';
   }
 
   // =============================================
@@ -191,8 +222,13 @@
 
     const profileName = document.getElementById('settingDisplayName');
     const profileEmail = document.getElementById('settingUserEmail');
-    if (profileName) profileName.value = displayName;
+    if (profileName && document.activeElement !== profileName) profileName.value = displayName;
     if (profileEmail) profileEmail.textContent = currentUser.email || '';
+
+    const homeName = document.querySelector('.setting-input[aria-label="Home name"]');
+    if (homeName && document.activeElement !== homeName) {
+      homeName.value = guestMode ? 'Sample Home' : displayName + "'s Home";
+    }
   }
 
   function showAuthGuidance(message) {
@@ -215,6 +251,69 @@
     if (label) label.textContent = guestMode ? 'Sign in' : 'Sign Out';
     if (btn) btn.setAttribute('aria-label', guestMode ? 'Leave the demo and sign in' : 'Sign out');
     if (banner) banner.hidden = !guestMode;
+
+    const signedIn = !guestMode && !!currentUser;
+    ['energySampleNote', 'energyChartBadge', 'energyKpiTag'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.hidden = !signedIn;
+    });
+    const deleteCard = document.getElementById('deleteAccountCard');
+    if (deleteCard) deleteCard.hidden = !signedIn;
+    const trend = document.getElementById('kpiActiveTrend');
+    const live = document.getElementById('kpiActiveLive');
+    if (trend) trend.hidden = !guestMode;
+    if (live) live.hidden = guestMode;
+    const adminItem = document.getElementById('adminNavItem');
+    if (adminItem) adminItem.hidden = !(signedIn && currentUser.is_admin === true);
+    updateClimateCards();
+  }
+
+  function updateClimateCards() {
+    const tempCard = document.getElementById('kpiTempCard');
+    const humidCard = document.getElementById('kpiHumidityCard');
+    if (guestMode) {
+      if (tempCard) tempCard.hidden = false;
+      if (humidCard) humidCard.hidden = false;
+      return;
+    }
+    if (humidCard) humidCard.hidden = true;
+    const thermos = state.devices.filter(d => d.type === 'thermostat' && d.temp != null);
+    if (tempCard) tempCard.hidden = thermos.length === 0;
+    if (tempCard && thermos.length) {
+      const value = tempCard.querySelector('.kpi-value');
+      if (value) {
+        value.innerHTML = escapeHtml(thermos[0].temp) + '°<span style="font-size: var(--text-sm); font-weight: 400;">F</span>';
+      }
+    }
+  }
+
+  function showAuthTab(name) {
+    document.querySelectorAll('.auth-tab').forEach(tab => {
+      tab.classList.toggle('active', tab.dataset.tab === name);
+    });
+    const loginForm = document.getElementById('loginForm');
+    const registerForm = document.getElementById('registerForm');
+    if (loginForm) loginForm.style.display = name === 'login' ? '' : 'none';
+    if (registerForm) registerForm.style.display = name === 'register' ? '' : 'none';
+    hideAuthError('loginError');
+    hideAuthError('registerError');
+  }
+
+  function applyInviteFromUrl() {
+    const code = inviteCodeFromUrl();
+    const input = document.getElementById('regInvite');
+    if (input && code) input.value = code;
+    if (code) showAuthTab('register');
+  }
+
+  async function expireSession() {
+    clearStoredSession();
+    authToken = null;
+    currentUser = null;
+    guestMode = false;
+    setSessionChrome();
+    showAuthScreen();
+    showAuthError('loginError', 'Your session expired. Sign in again.');
   }
 
   // ?demo=1 opens the sample home and skips the session check.
@@ -248,8 +347,9 @@
     const wasGuest = guestMode;
     guestMode = false;
     if (wasGuest) clearDemoParam();
-    if (!wasGuest && API_BASE) {
-      await logoutUser();
+    if (!wasGuest) {
+      clearStoredSession();
+      if (API_BASE) await logoutUser();
     }
     authToken = null;
     currentUser = null;
@@ -264,11 +364,8 @@
     hideAuthError('loginError');
     hideAuthError('registerError');
     updatePasswordStrength('');
-    document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
-    const loginTab = document.querySelector('.auth-tab[data-tab="login"]');
-    if (loginTab) loginTab.classList.add('active');
-    if (loginFormEl) loginFormEl.style.display = '';
-    if (registerFormEl) registerFormEl.style.display = 'none';
+    showAuthTab('login');
+    applyInviteFromUrl();
   }
 
   function showAuthError(containerId, message) {
@@ -340,23 +437,7 @@
   function initAuthUI() {
     // Tab switching
     document.querySelectorAll('.auth-tab').forEach(tab => {
-      tab.addEventListener('click', () => {
-        const targetTab = tab.dataset.tab;
-        document.querySelectorAll('.auth-tab').forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-
-        const loginForm = document.getElementById('loginForm');
-        const registerForm = document.getElementById('registerForm');
-        if (targetTab === 'login') {
-          loginForm.style.display = '';
-          registerForm.style.display = 'none';
-        } else {
-          loginForm.style.display = 'none';
-          registerForm.style.display = '';
-        }
-        hideAuthError('loginError');
-        hideAuthError('registerError');
-      });
+      tab.addEventListener('click', () => showAuthTab(tab.dataset.tab));
     });
 
     // Password visibility toggles
@@ -407,6 +488,7 @@
 
         authToken = result.data.token;
         currentUser = result.data.user;
+        writeStoredSession(authToken, currentUser);
         onAuthSuccess();
       });
     }
@@ -422,6 +504,7 @@
         const email = document.getElementById('regEmail').value.trim();
         const password = document.getElementById('regPassword').value;
         const passwordConfirm = document.getElementById('regPasswordConfirm').value;
+        const inviteCode = document.getElementById('regInvite').value.trim();
 
         // Client-side validation
         if (password.length < 8) {
@@ -432,24 +515,25 @@
           showAuthError('registerError', 'Passwords do not match.');
           return;
         }
+        if (!inviteCode) {
+          showAuthError('registerError', 'An invite code is required.');
+          return;
+        }
 
         setButtonLoading('registerBtn', true);
 
-        const result = await registerUser(email, password, displayName);
+        const result = await registerUser(email, password, displayName, inviteCode);
         setButtonLoading('registerBtn', false);
         if (guestMode) return;
 
         if (!result.ok) {
-          showAuthError('registerError', result.error);
+          showAuthError('registerError', result.error || 'Could not create the account.');
           return;
         }
 
         authToken = result.data.token;
         currentUser = result.data.user;
-
-        // Seed default devices for new user (non-blocking)
-        seedDefaultDevices();
-
+        writeStoredSession(authToken, currentUser);
         onAuthSuccess();
       });
     }
@@ -465,6 +549,14 @@
   }
 
   function onAuthSuccess() {
+    if (guestMode) {
+      restoreSampleHome();
+    } else {
+      homeReady = false;
+      homeLoadError = '';
+      state.devices = [];
+      state.rooms = [];
+    }
     updateUserDisplay();
     setSessionChrome();
     hideAuthScreen();
@@ -647,8 +739,6 @@
   // SMART DEVICE STATE
   // =============================================
   let smartProviders = [];
-  let smartDevices = [];
-  let deviceSourceTab = 'local'; // 'local' or 'smart'
   let connectModalProvider = null;
 
   const viewTitles = {
@@ -659,9 +749,12 @@
     automations: 'Automations',
     energy: 'Energy',
     settings: 'Settings',
+    admin: 'Admin',
   };
 
   function navigateTo(view) {
+    const adminOk = !guestMode && currentUser && currentUser.is_admin === true;
+    if (view === 'admin' && !adminOk) view = 'dashboard';
     if (!viewTitles[view]) view = 'dashboard';
     state.currentView = view;
 
@@ -706,6 +799,7 @@
       case 'automations': renderAutomationsView(); break;
       case 'energy': renderEnergyView(); break;
       case 'settings': renderSettingsView(); break;
+      case 'admin': loadAdminLists(); break;
     }
   }
 
@@ -734,17 +828,45 @@
     renderRoomsScroll();
     renderScenesGrid();
     updateKPIs();
+    updateWelcomeFacts();
     renderSparkline();
   }
 
   function updateKPIs() {
     const active = state.devices.filter(d => d.on).length;
     const total = state.devices.length;
-    document.getElementById('kpiActiveDevices').textContent = `${active}/${total}`;
+    const kpi = document.getElementById('kpiActiveDevices');
+    if (kpi) kpi.textContent = active + '/' + total;
+    const live = document.getElementById('kpiActiveLive');
+    if (live && !guestMode) live.textContent = total ? 'In your home' : 'No devices yet';
+    updateClimateCards();
 
     const lightsOn = state.devices.filter(d => d.type === 'light' && d.on).length;
     const lightsOnEl = document.getElementById('lightsOnCount');
     if (lightsOnEl) lightsOnEl.textContent = lightsOn;
+  }
+
+  function updateWelcomeFacts() {
+    const tempWrap = document.getElementById('welcomeTemp');
+    const tempText = document.getElementById('welcomeTempText');
+    const lockWrap = document.getElementById('welcomeLocks');
+    const lockText = document.getElementById('welcomeLocksText');
+    if (guestMode) {
+      if (tempWrap) tempWrap.hidden = false;
+      if (tempText) tempText.textContent = '72°F inside';
+      if (lockWrap) lockWrap.hidden = false;
+      if (lockText) lockText.textContent = 'All doors locked';
+      return;
+    }
+    const thermos = state.devices.filter(d => d.type === 'thermostat' && d.temp != null);
+    if (tempWrap) tempWrap.hidden = thermos.length === 0;
+    if (tempText && thermos.length) tempText.textContent = thermos[0].temp + '°F inside';
+    const locks = state.devices.filter(d => d.type === 'lock');
+    if (lockWrap) lockWrap.hidden = locks.length === 0;
+    if (lockText && locks.length) {
+      const unlocked = locks.filter(d => d.locked === false).length;
+      lockText.textContent = unlocked ? unlocked + ' unlocked' : 'All doors locked';
+    }
   }
 
   function renderSparkline() {
@@ -786,100 +908,156 @@
   // =============================================
   function renderFavoriteDevices() {
     const container = document.getElementById('favoriteDevices');
+    const empty = document.getElementById('dashboardEmpty');
+    const roomsBlock = document.getElementById('dashboardRoomsBlock');
+    const block = document.getElementById('dashboardDevicesBlock');
     if (!container) return;
+    const header = block ? block.querySelector('.section-header') : null;
+
+    if (!guestMode && !homeReady) {
+      if (empty) empty.innerHTML = '';
+      if (roomsBlock) roomsBlock.hidden = true;
+      return;
+    }
+
+    if (homeIsEmpty()) {
+      container.innerHTML = '';
+      if (header) header.hidden = true;
+      if (roomsBlock) roomsBlock.hidden = true;
+      if (empty) {
+        empty.innerHTML = emptyHomeHtml();
+        bindEmptyActions(empty);
+      }
+      return;
+    }
+
+    if (empty) empty.innerHTML = '';
+    if (header) header.hidden = false;
+    if (roomsBlock) roomsBlock.hidden = false;
     const favs = state.devices.filter(d => d.favorite);
+    if (!favs.length) {
+      container.innerHTML = '<p class="home-inline-note">Star a device to pin it here.</p>';
+      return;
+    }
     container.innerHTML = favs.map(d => renderDeviceCard(d)).join('');
     attachDeviceListeners(container);
   }
 
+  function favoriteButton(d, key) {
+    if (guestMode) return '';
+    if (d.source === 'smart' && !smartFavoriteSupported) return '';
+    const on = !!d.favorite;
+    return `<button type="button" class="favorite-btn${on ? ' on' : ''}" data-favorite-key="${key}" aria-pressed="${on ? 'true' : 'false'}" aria-label="${on ? 'Remove from favorites' : 'Add to favorites'}">${on ? '★' : '☆'}</button>`;
+  }
+
   function renderDeviceCard(d) {
     const onClass = d.on ? ' on' : '';
+    const offlineClass = d.online === false ? ' offline' : '';
+    const key = escapeHtml(d.key);
+    const name = escapeHtml(d.name);
     let controls = '';
 
-    if (d.type === 'light') {
-      controls = `
-        <div class="device-controls">
-          <div class="slider-control">
-            <label>Brightness</label>
-            <input type="range" min="0" max="100" value="${d.brightness || 0}" data-device="${d.id}" data-prop="brightness" aria-label="Brightness">
-            <span class="slider-value">${d.brightness || 0}%</span>
-          </div>
-        </div>`;
-    } else if (d.type === 'fan') {
+    if (d.source !== 'smart' && d.type === 'fan') {
       const speeds = ['Low', 'Med', 'High'];
       controls = `
         <div class="device-controls">
           <div class="speed-selector">
-            ${speeds.map(s => `<button class="speed-btn${d.speed === s ? ' active' : ''}" data-device="${d.id}" data-speed="${s}">${s}</button>`).join('')}
+            ${speeds.map(s => `<button class="speed-btn${d.speed === s ? ' active' : ''}" data-device-key="${key}" data-speed="${s}">${s}</button>`).join('')}
           </div>
         </div>`;
-    } else if (d.type === 'thermostat') {
+    } else if (d.source !== 'smart' && d.type === 'thermostat') {
       const modes = ['Heat', 'Cool', 'Auto'];
       controls = `
         <div class="device-controls">
           <div class="thermostat-control">
-            <button class="temp-btn" data-device="${d.id}" data-temp-dir="down" aria-label="Decrease temperature">−</button>
-            <div class="temp-display">${d.temp}°F</div>
-            <button class="temp-btn" data-device="${d.id}" data-temp-dir="up" aria-label="Increase temperature">+</button>
+            <button class="temp-btn" data-device-key="${key}" data-temp-dir="down" aria-label="Decrease temperature">−</button>
+            <div class="temp-display">${escapeHtml(d.temp)}°F</div>
+            <button class="temp-btn" data-device-key="${key}" data-temp-dir="up" aria-label="Increase temperature">+</button>
           </div>
           <div class="mode-selector">
-            ${modes.map(m => `<button class="mode-btn${d.mode === m ? ' active' : ''}" data-device="${d.id}" data-mode="${m}">${m}</button>`).join('')}
+            ${modes.map(m => `<button class="mode-btn${d.mode === m ? ' active' : ''}" data-device-key="${key}" data-mode="${escapeHtml(m)}">${escapeHtml(m)}</button>`).join('')}
           </div>
         </div>`;
-    } else if (d.type === 'plug') {
+    } else if (d.source !== 'smart' && d.type === 'plug') {
       controls = `
         <div class="power-draw">
           ${icons.energy}
-          <span>${d.on ? (d.powerDraw || 0) + 'W' : '0W'}</span>
+          <span>${d.on ? escapeHtml(d.powerDraw || 0) + 'W' : '0W'}</span>
         </div>`;
-    } else if (d.type === 'lock') {
+    } else if (d.source !== 'smart' && d.type === 'lock') {
       const locked = d.locked !== false;
       controls = `
         <div class="lock-status ${locked ? 'locked' : 'unlocked'}">
           ${locked ? icons.lock : icons.unlock}
           <span>${locked ? 'Locked' : 'Unlocked'}</span>
         </div>`;
+    } else if (d.type === 'light' || d.source === 'smart') {
+      controls = `
+        <div class="device-controls">
+          <div class="slider-control">
+            <label>Brightness</label>
+            <input type="range" min="0" max="100" value="${Number(d.brightness) || 0}" data-device-key="${key}" data-prop="brightness" aria-label="Brightness for ${name}">
+            <span class="slider-value">${Number(d.brightness) || 0}%</span>
+          </div>
+        </div>`;
     }
 
-    const statusText = getStatusText(d);
+    let assign = '';
+    if (!guestMode && d.source === 'smart') {
+      const roomValue = d.room === 'Unassigned' ? '' : escapeHtml(d.room || '');
+      assign = `
+        <div class="device-assign">
+          <label class="sr-only" for="room-${key}">Room for ${name}</label>
+          <input class="device-room-input" id="room-${key}" data-room-key="${key}" value="${roomValue}" placeholder="Set a room" maxlength="100">
+          ${favoriteButton(d, key)}
+        </div>`;
+    } else {
+      const star = favoriteButton(d, key);
+      if (star) assign = `<div class="device-assign">${star}</div>`;
+    }
+
+    let provider = '';
+    if (d.provider) {
+      const providerClass = d.provider === 'govee' || d.provider === 'lifx' ? d.provider : 'other';
+      const providerLabel = escapeHtml(d.provider.charAt(0).toUpperCase() + d.provider.slice(1));
+      provider = `<div class="provider-badge ${providerClass}">${providerLabel}</div>`;
+    }
 
     return `
-      <div class="device-card${onClass}" data-device-id="${d.id}">
+      <div class="device-card${onClass}${offlineClass}" data-device-key="${key}">
         <div class="device-card-header">
           <div class="device-icon">${getDeviceIcon(d.type)}</div>
-          <div class="toggle-switch${d.on ? ' on' : ''}" data-toggle="${d.id}" role="switch" aria-checked="${d.on}" aria-label="Toggle ${d.name}" tabindex="0"></div>
+          <div class="toggle-switch${d.on ? ' on' : ''}" data-device-key="${key}" role="switch" aria-checked="${d.on ? 'true' : 'false'}" aria-label="Toggle ${name}" tabindex="0"></div>
         </div>
-        <div class="device-name">${d.name}</div>
-        <div class="device-room">${d.room}</div>
-        <div class="device-status">${statusText}</div>
+        <div class="device-name">${name}</div>
+        <div class="device-room">${escapeHtml(d.room || 'Unassigned')}</div>
+        ${provider}
+        <div class="device-status">${escapeHtml(getStatusText(d))}</div>
         ${controls}
+        ${assign}
       </div>`;
   }
 
   function getStatusText(d) {
+    if (d.online === false) return 'Offline';
     if (!d.on) return 'Off';
     switch (d.type) {
-      case 'light': return `On · ${d.brightness}%`;
-      case 'fan': return `On · ${d.speed}`;
-      case 'thermostat': return `${d.temp}°F · ${d.mode}`;
-      case 'plug': return `On · ${d.powerDraw || 0}W`;
+      case 'light': return 'On · ' + (d.brightness || 0) + '%';
+      case 'fan': return 'On · ' + (d.speed || '');
+      case 'thermostat': return d.temp + '°F · ' + (d.mode || '');
+      case 'plug': return 'On · ' + (d.powerDraw || 0) + 'W';
       case 'lock': return d.locked !== false ? 'Locked' : 'Unlocked';
       case 'speaker': return 'Playing';
-      default: return 'On';
+      default: return d.source === 'smart' ? 'On · ' + (d.brightness || 0) + '%' : 'On';
     }
   }
 
   function attachDeviceListeners(container) {
-    // Toggle switches
-    container.querySelectorAll('.toggle-switch[data-toggle]').forEach(toggle => {
+    container.querySelectorAll('.toggle-switch[data-device-key]').forEach(toggle => {
       toggle.addEventListener('click', (e) => {
         e.stopPropagation();
-        const id = parseInt(toggle.dataset.toggle);
-        const device = state.devices.find(d => d.id === id);
-        if (device) {
-          device.on = !device.on;
-          refreshAllViews();
-        }
+        const device = findDeviceByKey(toggle.dataset.deviceKey);
+        if (device) updateDevice(device, { on: !device.on });
       });
       toggle.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -889,81 +1067,87 @@
       });
     });
 
-    // Brightness sliders
     container.querySelectorAll('input[type="range"][data-prop="brightness"]').forEach(slider => {
       slider.addEventListener('input', (e) => {
-        const id = parseInt(slider.dataset.device);
-        const device = state.devices.find(d => d.id === id);
-        if (device) {
-          device.brightness = parseInt(e.target.value);
-          const valueEl = slider.parentElement.querySelector('.slider-value');
-          if (valueEl) valueEl.textContent = device.brightness + '%';
-          // Update status text
-          const card = slider.closest('.device-card');
-          if (card) {
-            const statusEl = card.querySelector('.device-status');
-            if (statusEl) statusEl.textContent = getStatusText(device);
-          }
+        const device = findDeviceByKey(slider.dataset.deviceKey);
+        if (!device) return;
+        device.brightness = parseInt(e.target.value, 10);
+        const valueEl = slider.parentElement.querySelector('.slider-value');
+        if (valueEl) valueEl.textContent = device.brightness + '%';
+        const card = slider.closest('.device-card');
+        if (card) {
+          const statusEl = card.querySelector('.device-status');
+          if (statusEl) statusEl.textContent = getStatusText(device);
         }
+      });
+      slider.addEventListener('change', (e) => {
+        const device = findDeviceByKey(slider.dataset.deviceKey);
+        if (!device) return;
+        updateDevice(device, { brightness: parseInt(e.target.value, 10) }, { render: false });
       });
     });
 
-    // Speed buttons
     container.querySelectorAll('.speed-btn[data-speed]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const id = parseInt(btn.dataset.device);
-        const speed = btn.dataset.speed;
-        const device = state.devices.find(d => d.id === id);
-        if (device) {
-          device.speed = speed;
-          refreshAllViews();
-        }
+        const device = findDeviceByKey(btn.dataset.deviceKey);
+        if (device) updateDevice(device, { speed: btn.dataset.speed });
       });
     });
 
-    // Temp buttons
     container.querySelectorAll('.temp-btn[data-temp-dir]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const id = parseInt(btn.dataset.device);
-        const dir = btn.dataset.tempDir;
-        const device = state.devices.find(d => d.id === id);
-        if (device) {
-          device.temp = dir === 'up' ? device.temp + 1 : device.temp - 1;
-          refreshAllViews();
-        }
+        const device = findDeviceByKey(btn.dataset.deviceKey);
+        if (!device) return;
+        const next = btn.dataset.tempDir === 'up' ? Number(device.temp) + 1 : Number(device.temp) - 1;
+        updateDevice(device, { temp: next });
       });
     });
 
-    // Mode buttons
     container.querySelectorAll('.mode-btn[data-mode]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        const id = parseInt(btn.dataset.device);
-        const mode = btn.dataset.mode;
-        const device = state.devices.find(d => d.id === id);
-        if (device) {
-          device.mode = mode;
-          refreshAllViews();
-        }
+        const device = findDeviceByKey(btn.dataset.deviceKey);
+        if (device) updateDevice(device, { mode: btn.dataset.mode });
       });
     });
 
-    // Lock toggle via lock-status click
     container.querySelectorAll('.lock-status').forEach(lockEl => {
       lockEl.addEventListener('click', (e) => {
         e.stopPropagation();
         const card = lockEl.closest('.device-card');
         if (!card) return;
-        const id = parseInt(card.dataset.deviceId);
-        const device = state.devices.find(d => d.id === id);
-        if (device && device.type === 'lock') {
-          device.locked = !device.locked;
-          refreshAllViews();
-        }
+        const device = findDeviceByKey(card.dataset.deviceKey);
+        if (device && device.type === 'lock') updateDevice(device, { locked: !device.locked });
       });
       lockEl.style.cursor = 'pointer';
+    });
+
+    container.querySelectorAll('[data-favorite-key]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const device = findDeviceByKey(btn.dataset.favoriteKey);
+        if (device) updateDevice(device, { favorite: !device.favorite });
+      });
+    });
+
+    container.querySelectorAll('[data-room-key]').forEach(input => {
+      input.addEventListener('click', (e) => e.stopPropagation());
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          input.blur();
+        }
+      });
+      input.addEventListener('change', () => {
+        const device = findDeviceByKey(input.dataset.roomKey);
+        if (!device) return;
+        const room = input.value.trim();
+        const next = room || 'Unassigned';
+        if (next === device.room) return;
+        updateDevice(device, { room: room });
+      });
     });
   }
 
@@ -983,9 +1167,9 @@
       const devicesInRoom = state.devices.filter(d => d.room === room.name);
       const activeCount = devicesInRoom.filter(d => d.on).length;
       return `
-        <div class="room-card" onclick="window.location.hash='#rooms'" tabindex="0" role="button" aria-label="${room.name}: ${devicesInRoom.length} devices, ${activeCount} active">
+        <div class="room-card" onclick="window.location.hash='#rooms'" tabindex="0" role="button" aria-label="${escapeHtml(room.name)}: ${devicesInRoom.length} devices, ${activeCount} active">
           <div class="room-card-icon">${getRoomIcon(room.icon)}</div>
-          <div class="room-card-name">${room.name}</div>
+          <div class="room-card-name">${escapeHtml(room.name)}</div>
           <div class="room-card-meta">${devicesInRoom.length} devices · <span class="active-count">${activeCount} active</span></div>
         </div>`;
     }).join('');
@@ -1027,12 +1211,15 @@
       setTimeout(() => card.classList.remove('activating'), 800);
     }
 
-    // Apply scene actions
+    if (!guestMode) {
+      showToast('Scenes are still a sample. Your devices were not changed.', 'info');
+      return;
+    }
+
+    // Apply scene actions to the in-memory sample home only.
     scene.actions.forEach(action => {
-      const device = state.devices.find(d => d.id === action.deviceId);
-      if (device) {
-        Object.assign(device, action.set);
-      }
+      const device = findDeviceByKey('local:' + action.deviceId);
+      if (device) Object.assign(device, action.set);
     });
 
     // Refresh
@@ -1044,7 +1231,22 @@
   // =============================================
   function renderRoomsView() {
     const container = document.getElementById('roomsViewGrid');
+    const empty = document.getElementById('roomsEmpty');
     if (!container) return;
+    if (!guestMode && !homeReady) {
+      container.innerHTML = '<p class="home-inline-note">Loading your rooms…</p>';
+      if (empty) empty.innerHTML = '';
+      return;
+    }
+    if (homeIsEmpty()) {
+      container.innerHTML = '';
+      if (empty) {
+        empty.innerHTML = emptyHomeHtml();
+        bindEmptyActions(empty);
+      }
+      return;
+    }
+    if (empty) empty.innerHTML = '';
     container.innerHTML = state.rooms.map(room => {
       const devicesInRoom = state.devices.filter(d => d.room === room.name);
       const activeCount = devicesInRoom.filter(d => d.on).length;
@@ -1053,7 +1255,7 @@
           <div class="room-detail-header">
             <div class="room-detail-icon">${getRoomIcon(room.icon)}</div>
             <div>
-              <div class="room-detail-name">${room.name}</div>
+              <div class="room-detail-name">${escapeHtml(room.name)}</div>
               <div class="room-detail-count">${devicesInRoom.length} devices · ${activeCount} active</div>
             </div>
           </div>
@@ -1062,7 +1264,7 @@
               <div class="room-device-item">
                 <div class="device-mini-name">
                   ${getDeviceIcon(d.type)}
-                  ${d.name}
+                  ${escapeHtml(d.name)}
                 </div>
                 <div class="status-dot${d.on ? ' on' : ''}"></div>
               </div>
@@ -1076,43 +1278,28 @@
   // RENDER: DEVICES VIEW
   // =============================================
   function renderDevicesView() {
-    initDeviceSourceTabs();
-    if (deviceSourceTab === 'local') {
-      renderFilterBar();
-      renderAllDevices();
-    } else {
-      renderSmartDevicesGrid();
+    const empty = document.getElementById('devicesEmpty');
+    const filters = document.getElementById('filterBar');
+    const grid = document.getElementById('allDevicesGrid');
+    if (!guestMode && !homeReady) {
+      if (empty) empty.innerHTML = '';
+      if (filters) filters.hidden = true;
+      if (grid) grid.innerHTML = '<p class="home-inline-note">Loading your devices…</p>';
+      return;
     }
-  }
-
-  function initDeviceSourceTabs() {
-    const tabs = document.querySelectorAll('.device-source-tab');
-    const localSection = document.getElementById('localDevicesSection');
-    const smartSection = document.getElementById('smartDevicesSection');
-
-    tabs.forEach(tab => {
-      tab.classList.toggle('active', tab.dataset.source === deviceSourceTab);
-      tab.onclick = () => {
-        deviceSourceTab = tab.dataset.source;
-        tabs.forEach(t => t.classList.toggle('active', t.dataset.source === deviceSourceTab));
-        if (deviceSourceTab === 'local') {
-          localSection.style.display = '';
-          smartSection.style.display = 'none';
-          renderFilterBar();
-          renderAllDevices();
-        } else {
-          localSection.style.display = 'none';
-          smartSection.style.display = '';
-          loadSmartDevices();
-        }
-      };
-    });
-
-    // Show correct section
-    if (localSection && smartSection) {
-      localSection.style.display = deviceSourceTab === 'local' ? '' : 'none';
-      smartSection.style.display = deviceSourceTab === 'smart' ? '' : 'none';
+    if (homeIsEmpty()) {
+      if (filters) filters.hidden = true;
+      if (grid) grid.innerHTML = '';
+      if (empty) {
+        empty.innerHTML = emptyHomeHtml();
+        bindEmptyActions(empty);
+      }
+      return;
     }
+    if (empty) empty.innerHTML = '';
+    if (filters) filters.hidden = false;
+    renderFilterBar();
+    renderAllDevices();
   }
 
   function renderFilterBar() {
@@ -1162,10 +1349,10 @@
     const container = document.getElementById('scenesViewGrid');
     if (!container) return;
     container.innerHTML = state.scenes.map(scene => {
-      const deviceNames = scene.actions.map(a => {
-        const dev = state.devices.find(d => d.id === a.deviceId);
+      const deviceNames = guestMode ? scene.actions.map(a => {
+        const dev = findDeviceByKey('local:' + a.deviceId);
         return dev ? `${dev.name}: ${Object.entries(a.set).map(([k,v]) => `${k}=${v}`).join(', ')}` : '';
-      }).filter(Boolean);
+      }).filter(Boolean) : [];
 
       return `
         <div class="scene-detail-card" tabindex="0">
@@ -1175,7 +1362,7 @@
           </div>
           <div class="scene-detail-desc">${scene.desc}</div>
           <div class="scene-devices-list">
-            ${deviceNames.map(n => `<div class="scene-device-item">· ${n}</div>`).join('')}
+            ${deviceNames.map(n => `<div class="scene-device-item">· ${escapeHtml(n)}</div>`).join('')}
           </div>
           <button class="scene-activate-btn" data-scene="${scene.id}">Activate</button>
         </div>`;
@@ -1381,58 +1568,36 @@
   }
 
   async function loadSmartDevices() {
-    if (integrationsNeedAccount()) {
-      smartDevices = [];
-      renderSmartDevicesGrid();
-      return smartDevices;
-    }
-    const result = await apiRequest('/smart/devices', { method: 'GET' });
-    if (result.ok) {
-      smartDevices = result.data.devices || [];
-    }
-    renderSmartDevicesGrid();
-    return smartDevices;
+    if (integrationsNeedAccount()) return [];
+    await loadHomeDevices();
+    return state.devices.filter(d => d.source === 'smart');
   }
 
   async function syncSmartDevices(provider) {
     if (integrationsNeedAccount()) {
       showToast(DEMO_INTEGRATION_MESSAGE, 'info');
-      renderSmartDevicesGrid();
       return offlineResult(DEMO_INTEGRATION_MESSAGE);
     }
-    const body = provider ? { provider } : {};
+    const body = provider ? { provider: provider } : {};
     const result = await apiRequest('/smart/sync', {
       method: 'POST',
       body: JSON.stringify(body),
     });
-    if (result.ok) {
-      smartDevices = result.data.devices || [];
-      showToast(result.data.message || 'Devices synced', 'success');
-    } else {
+    if (guestMode) return result;
+    if (result.status === 404) {
+      showToast("Device sync isn't available on the server yet.", 'info');
+      return result;
+    }
+    if (!result.ok) {
       showToast(result.error || 'Sync failed', 'error');
+      return result;
     }
-    renderSmartDevicesGrid();
-    return result;
-  }
-
-  async function controlSmartDevice(deviceId, action, value) {
-    if (integrationsNeedAccount()) {
-      showToast(DEMO_INTEGRATION_MESSAGE, 'info');
-      return offlineResult(DEMO_INTEGRATION_MESSAGE);
-    }
-    const payload = { device_id: deviceId, action };
-    if (value !== undefined) payload.value = value;
-    const result = await apiRequest('/smart/control', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    if (result.ok && result.data.device) {
-      // Update local state
-      const idx = smartDevices.findIndex(d => d.id === deviceId);
-      if (idx >= 0) smartDevices[idx] = result.data.device;
-      renderSmartDevicesGrid();
+    showToast((result.data && result.data.message) || 'Devices synced', 'success');
+    if (result.data && Array.isArray(result.data.devices)) {
+      replaceSmartDevices(result.data.devices);
+      refreshAllViews();
     } else {
-      showToast(result.error || result.data?.api_response?.error || 'Control failed', 'error');
+      await loadHomeDevices();
     }
     return result;
   }
@@ -1465,135 +1630,13 @@
     }, 4000);
   }
 
-  // =============================================
-  // RENDER: SMART DEVICES GRID
-  // =============================================
-  function renderSmartDevicesGrid() {
-    const grid = document.getElementById('smartDevicesGrid');
-    const empty = document.getElementById('smartDevicesEmpty');
-    const countEl = document.getElementById('smartDevicesCount');
-
-    if (!grid) return;
-
-    if (smartDevices.length === 0) {
-      grid.innerHTML = '';
-      applySmartEmptyCopy();
-      if (empty) empty.style.display = '';
-      if (countEl) countEl.textContent = '0 devices';
-      return;
-    }
-
-    if (empty) empty.style.display = 'none';
-    if (countEl) countEl.textContent = `${smartDevices.length} device${smartDevices.length !== 1 ? 's' : ''}`;
-
-    grid.innerHTML = smartDevices.map(d => renderSmartDeviceCard(d)).join('');
-    attachSmartDeviceListeners(grid);
-  }
-
-  function renderSmartDeviceCard(d) {
-    const onClass = d.is_on ? ' on' : '';
-    const onlineClass = d.is_online ? '' : ' offline';
-    const providerLabel = d.provider.charAt(0).toUpperCase() + d.provider.slice(1);
-
-    let controls = '';
-    if (d.type === 'light') {
-      controls = `
-        <div class="device-controls">
-          <div class="slider-control">
-            <label>Brightness</label>
-            <input type="range" min="0" max="100" value="${d.brightness || 0}" data-smart-device="${d.id}" data-smart-prop="brightness" aria-label="Brightness">
-            <span class="slider-value">${d.brightness || 0}%</span>
-          </div>
-        </div>`;
-    }
-
-    const statusText = !d.is_online ? 'Offline' : (d.is_on ? `On · ${d.brightness}%` : 'Off');
-
-    return `
-      <div class="device-card${onClass}${onlineClass}" data-smart-device-id="${d.id}">
-        <div class="device-card-header">
-          <div class="device-icon">${getDeviceIcon(d.type)}</div>
-          <div class="toggle-switch${d.is_on ? ' on' : ''}" data-smart-toggle="${d.id}" role="switch" aria-checked="${d.is_on}" aria-label="Toggle ${d.name}" tabindex="0"></div>
-        </div>
-        <div class="device-name">${escapeHtml(d.name)}</div>
-        <div class="device-room">${escapeHtml(d.model)}</div>
-        <div class="provider-badge ${d.provider}">${providerLabel}</div>
-        <div class="device-status">${statusText}</div>
-        ${controls}
-      </div>`;
-  }
-
-  function applySmartEmptyCopy() {
-    const empty = document.getElementById('smartDevicesEmpty');
-    if (!empty) return;
-    const title = empty.querySelector('h3');
-    const body = empty.querySelector('p');
-    const action = empty.querySelector('button');
-    const demo = integrationsNeedAccount();
-    if (title) {
-      title.textContent = demo ? 'No live smart devices in the demo' : 'No smart devices connected';
-    }
-    if (body) {
-      body.textContent = demo
-        ? 'Govee and LIFX need a real account and the TwiLight API. Use Local Devices for the sample home.'
-        : 'Go to Settings to connect your Govee or LIFX account.';
-    }
-    if (action) action.style.display = demo ? 'none' : '';
-  }
-
-  function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str;
-    return div.innerHTML;
-  }
-
-  function attachSmartDeviceListeners(container) {
-    // Toggle switches
-    container.querySelectorAll('.toggle-switch[data-smart-toggle]').forEach(toggle => {
-      toggle.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const id = parseInt(toggle.dataset.smartToggle);
-        const device = smartDevices.find(d => d.id === id);
-        if (!device) return;
-        const action = device.is_on ? 'turn_off' : 'turn_on';
-        toggle.style.opacity = '0.5';
-        await controlSmartDevice(id, action);
-        toggle.style.opacity = '';
-      });
-      toggle.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          toggle.click();
-        }
-      });
-    });
-
-    // Brightness sliders
-    let brightnessTimeout = null;
-    container.querySelectorAll('input[type="range"][data-smart-prop="brightness"]').forEach(slider => {
-      slider.addEventListener('input', (e) => {
-        const valueEl = slider.parentElement.querySelector('.slider-value');
-        if (valueEl) valueEl.textContent = e.target.value + '%';
-      });
-      slider.addEventListener('change', (e) => {
-        const id = parseInt(slider.dataset.smartDevice);
-        const val = parseInt(e.target.value);
-        clearTimeout(brightnessTimeout);
-        brightnessTimeout = setTimeout(() => {
-          controlSmartDevice(id, 'set_brightness', val);
-        }, 300);
-      });
-    });
-
-    // Sync button
-    const syncBtn = document.getElementById('syncSmartBtn');
-    if (syncBtn) {
-      syncBtn.onclick = async () => {
-        syncBtn.classList.add('syncing');
-        await syncSmartDevices();
-        syncBtn.classList.remove('syncing');
-      };
-    }
+  function escapeHtml(value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   // =============================================
@@ -1800,7 +1843,9 @@
     const result = await disconnectProvider(provider);
     if (result.ok) {
       showToast(result.data.message || 'Disconnected', 'success');
-      smartDevices = smartDevices.filter(d => d.provider !== provider);
+      state.devices = state.devices.filter(d => !(d.source === 'smart' && d.provider === provider));
+      syncRoomsFromDevices();
+      refreshAllViews();
       await loadSmartProviders();
       renderSmartProvidersGrid();
     } else {
@@ -1857,21 +1902,603 @@
   // =============================================
   // DASHBOARD INIT (called after auth success)
   // =============================================
+  const ROOM_ICONS = {
+    'Living Room': 'sofa',
+    Bedroom: 'bed',
+    Kitchen: 'kitchen',
+    Bathroom: 'bath',
+    Office: 'office',
+    Hallway: 'door',
+    Unassigned: 'plug',
+  };
+
+  function ensureSampleSnapshot() {
+    if (sampleSnapshot) return;
+    sampleSnapshot = {
+      devices: state.devices.map(d => Object.assign({}, d, {
+        key: 'local:' + d.id,
+        source: 'local',
+        online: true,
+        provider: null,
+        model: '',
+        favoriteKnown: true,
+      })),
+      rooms: state.rooms.map(r => Object.assign({}, r)),
+    };
+  }
+
+  function restoreSampleHome() {
+    ensureSampleSnapshot();
+    state.devices = sampleSnapshot.devices.map(d => Object.assign({}, d));
+    state.rooms = sampleSnapshot.rooms.map(r => Object.assign({}, r));
+    homeReady = true;
+    homeLoadError = '';
+  }
+
+  function mapLocalDevice(row) {
+    return {
+      key: 'local:' + row.id,
+      source: 'local',
+      id: row.id,
+      name: row.name || 'Device',
+      room: (row.room && String(row.room).trim()) || 'Unassigned',
+      type: row.type || 'plug',
+      on: !!row.is_on,
+      brightness: row.brightness == null ? 0 : row.brightness,
+      colorTemp: row.color_temp == null ? 50 : row.color_temp,
+      speed: row.speed || 'Off',
+      temp: row.temp == null ? 72 : row.temp,
+      mode: row.mode || 'Auto',
+      powerDraw: row.power_draw || 0,
+      locked: !(row.locked === false || row.locked === 0),
+      favorite: !!row.favorite,
+      favoriteKnown: true,
+      provider: null,
+      model: '',
+      online: true,
+    };
+  }
+
+  function mapSmartDevice(row) {
+    const hasFavorite = Object.prototype.hasOwnProperty.call(row, 'favorite');
+    const room = row.room && String(row.room).trim();
+    return {
+      key: 'smart:' + row.id,
+      source: 'smart',
+      id: row.id,
+      name: row.name || 'Smart device',
+      room: room || 'Unassigned',
+      type: row.type || 'light',
+      on: !!row.is_on,
+      brightness: row.brightness == null ? 0 : row.brightness,
+      colorTemp: row.color_temp == null ? 50 : row.color_temp,
+      speed: row.speed || 'Off',
+      temp: row.temp == null ? 72 : row.temp,
+      mode: row.mode || 'Auto',
+      powerDraw: row.power_draw || 0,
+      locked: !(row.locked === false || row.locked === 0),
+      favorite: hasFavorite ? !!row.favorite : false,
+      favoriteKnown: hasFavorite,
+      provider: row.provider || '',
+      model: row.model || '',
+      online: !(row.is_online === false || row.is_online === 0),
+    };
+  }
+
+  function findDeviceByKey(key) {
+    return state.devices.find(d => d.key === key);
+  }
+
+  function syncRoomsFromDevices() {
+    if (guestMode) return;
+    const names = [];
+    state.devices.forEach(d => {
+      const room = d.room || 'Unassigned';
+      if (names.indexOf(room) === -1) names.push(room);
+    });
+    names.sort((a, b) => {
+      if (a === 'Unassigned') return 1;
+      if (b === 'Unassigned') return -1;
+      return a.localeCompare(b);
+    });
+    state.rooms = names.map(name => ({ name: name, icon: ROOM_ICONS[name] || 'sofa' }));
+  }
+
+  function replaceSmartDevices(rows) {
+    const local = state.devices.filter(d => d.source !== 'smart');
+    state.devices = local.concat((rows || []).map(mapSmartDevice));
+    syncRoomsFromDevices();
+    homeReady = true;
+    homeLoadError = '';
+  }
+
+  function homeIsEmpty() {
+    return !guestMode && homeReady && state.devices.length === 0;
+  }
+
+  function emptyHomeHtml() {
+    if (homeLoadError) {
+      return `
+        <div class="home-empty">
+          <h3>Couldn't load your home</h3>
+          <p>${escapeHtml(homeLoadError)}</p>
+        </div>`;
+    }
+    return `
+      <div class="home-empty">
+        <div class="home-empty-icon" aria-hidden="true">${icons.bulb}</div>
+        <h3>Your home is empty</h3>
+        <p>New accounts start with no devices. Connect Govee or LIFX in Settings, then sync your lights.</p>
+        <button type="button" class="auth-submit-btn home-empty-action" data-go-settings>Go to Settings</button>
+      </div>`;
+  }
+
+  function bindEmptyActions(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-go-settings]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        window.location.hash = '#settings';
+      });
+    });
+  }
+
+  async function loadHomeDevices() {
+    if (guestMode) return;
+    const gen = ++homeLoadGen;
+    homeLoadError = '';
+    const localRes = await apiRequest('/devices', { method: 'GET' });
+    if (guestMode || gen !== homeLoadGen) return;
+    if (localRes.status === 401) {
+      await expireSession();
+      return;
+    }
+    const smartRes = await apiRequest('/smart/devices', { method: 'GET' });
+    if (guestMode || gen !== homeLoadGen) return;
+    if (smartRes.status === 401) {
+      await expireSession();
+      return;
+    }
+
+    const localRows = localRes.ok && localRes.data && Array.isArray(localRes.data.devices)
+      ? localRes.data.devices : [];
+    const smartRows = smartRes.ok && smartRes.data && Array.isArray(smartRes.data.devices)
+      ? smartRes.data.devices : [];
+
+    if (!localRes.ok) {
+      homeLoadError = localRes.status === 404
+        ? "Your device list isn't available on the server yet."
+        : (localRes.offline ? "Can't reach the TwiLight server." : (localRes.error || 'Could not load your devices.'));
+    }
+
+    state.devices = localRows.map(mapLocalDevice);
+    if (smartRes.ok) {
+      state.devices = state.devices.concat(smartRows.map(mapSmartDevice));
+    } else if (smartRes.status === 404 && !smartListMissingNoted) {
+      smartListMissingNoted = true;
+      showToast("Synced Govee and LIFX devices aren't available on the server yet.", 'info');
+    } else if (!smartRes.ok && smartRes.status !== 404 && !homeLoadError) {
+      showToast(smartRes.error || 'Could not load synced devices.', 'error');
+    }
+
+    syncRoomsFromDevices();
+    homeReady = true;
+    refreshAllViews();
+  }
+
+  function localBodyFromPatch(patch) {
+    const body = {};
+    if ('on' in patch) body.is_on = !!patch.on;
+    if ('brightness' in patch) body.brightness = patch.brightness;
+    if ('colorTemp' in patch) body.color_temp = patch.colorTemp;
+    if ('speed' in patch) body.speed = patch.speed;
+    if ('temp' in patch) body.temp = patch.temp;
+    if ('mode' in patch) body.mode = patch.mode;
+    if ('locked' in patch) body.locked = !!patch.locked;
+    if ('favorite' in patch) body.favorite = !!patch.favorite;
+    return body;
+  }
+
+  function enqueueDeviceWrite(key, fn) {
+    const prev = deviceWriteChain.get(key) || Promise.resolve();
+    const next = prev.then(fn, fn);
+    deviceWriteChain.set(key, next);
+    return next;
+  }
+
+  function applyDevicePatch(device, patch) {
+    Object.assign(device, patch);
+    if (patch.room !== undefined) {
+      device.room = String(patch.room || '').trim() || 'Unassigned';
+    }
+  }
+
+  function mergeServerDevice(device, row) {
+    const mapped = device.source === 'smart' ? mapSmartDevice(row) : mapLocalDevice(row);
+    if (device.source === 'smart' && !(row.room && String(row.room).trim())) mapped.room = device.room;
+    if (device.source === 'smart' && !Object.prototype.hasOwnProperty.call(row, 'favorite')) {
+      mapped.favorite = device.favorite;
+      mapped.favoriteKnown = device.favoriteKnown;
+    }
+    Object.assign(device, mapped);
+  }
+
+  async function updateDevice(device, patch, opts) {
+    const options = opts || {};
+    const before = Object.assign({}, device);
+    applyDevicePatch(device, patch);
+    if (patch.room !== undefined) syncRoomsFromDevices();
+    if (options.render !== false) refreshAllViews();
+    if (guestMode) return;
+
+    await enqueueDeviceWrite(device.key, async () => {
+      let result;
+      const meta = device.source === 'smart' && (patch.room !== undefined || patch.favorite !== undefined);
+      if (meta) {
+        const body = {};
+        if (patch.room !== undefined) body.room = device.room === 'Unassigned' ? '' : device.room;
+        if (patch.favorite !== undefined) body.favorite = !!device.favorite;
+        result = await apiRequest('/smart/devices/' + encodeURIComponent(device.id), {
+          method: 'PATCH',
+          body: JSON.stringify(body),
+        });
+      } else if (device.source === 'smart') {
+        let action = null;
+        let value;
+        if ('on' in patch) action = patch.on ? 'turn_on' : 'turn_off';
+        else if ('brightness' in patch) {
+          action = 'set_brightness';
+          value = patch.brightness;
+        } else if ('colorTemp' in patch) {
+          action = 'set_color_temp';
+          value = patch.colorTemp;
+        }
+        if (!action) return;
+        const payload = { device_id: device.id, action: action };
+        if (value !== undefined) payload.value = value;
+        result = await apiRequest('/smart/control', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+      } else {
+        result = await apiRequest('/devices/' + encodeURIComponent(device.id), {
+          method: 'PUT',
+          body: JSON.stringify(localBodyFromPatch(patch)),
+        });
+      }
+
+      if (guestMode) return;
+      if (!result) return;
+      if (result.status === 401) {
+        await expireSession();
+        return;
+      }
+      if (result.status === 404) {
+        Object.assign(device, before);
+        syncRoomsFromDevices();
+        refreshAllViews();
+        showToast(meta
+          ? "Saving a room or favorite isn't available on the server yet."
+          : "That device update isn't available on the server yet.", 'info');
+        return;
+      }
+      if (!result.ok && meta && patch.favorite !== undefined && /favorite/i.test(result.error || '')) {
+        smartFavoriteSupported = false;
+        Object.assign(device, before);
+        refreshAllViews();
+        showToast('Favorites are not available for synced devices yet.', 'info');
+        return;
+      }
+      if (!result.ok) {
+        Object.assign(device, before);
+        syncRoomsFromDevices();
+        refreshAllViews();
+        showToast(result.error || 'Could not update that device.', 'error');
+        return;
+      }
+      if (result.data && result.data.device) {
+        mergeServerDevice(device, result.data.device);
+        syncRoomsFromDevices();
+        if (options.render !== false) refreshAllViews();
+      }
+    });
+  }
+
+  function bindSyncButton() {
+    const syncBtn = document.getElementById('syncSmartBtn');
+    if (!syncBtn || syncBtn.dataset.bound === '1') return;
+    syncBtn.dataset.bound = '1';
+    syncBtn.addEventListener('click', async () => {
+      syncBtn.classList.add('syncing');
+      await syncSmartDevices();
+      syncBtn.classList.remove('syncing');
+    });
+  }
+
+  function initDeleteAccount() {
+    const form = document.getElementById('deleteAccountForm');
+    if (!form || form.dataset.bound === '1') return;
+    form.dataset.bound = '1';
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (guestMode || !authToken) return;
+      hideAuthError('deleteAccountError');
+      const passwordInput = document.getElementById('deleteAccountPassword');
+      const password = passwordInput ? passwordInput.value : '';
+      if (!password) {
+        showAuthError('deleteAccountError', 'Enter your password to delete the account.');
+        return;
+      }
+      const confirmed = confirm('Delete your TwiLight account? This cannot be undone.');
+      if (!confirmed) return;
+      setButtonLoading('deleteAccountBtn', true);
+      const result = await apiRequest('/auth/me', {
+        method: 'DELETE',
+        body: JSON.stringify({ password: password }),
+      });
+      setButtonLoading('deleteAccountBtn', false);
+      if (guestMode) return;
+      if (!result.ok) {
+        showAuthError('deleteAccountError', routeMissingMessage(result, "Account deletion isn't available on the server yet."));
+        return;
+      }
+      if (passwordInput) passwordInput.value = '';
+      clearStoredSession();
+      authToken = null;
+      currentUser = null;
+      guestMode = false;
+      setSessionChrome();
+      showAuthScreen();
+      showToast('Account deleted', 'success');
+    });
+  }
+
+  function formatWhen(value) {
+    if (!value) return '';
+    const raw = String(value);
+    const normalized = /[zZ]|[+-]\d{2}:?\d{2}$/.test(raw) || raw.indexOf('T') !== -1 ? raw : raw.replace(' ', 'T') + 'Z';
+    const date = new Date(normalized);
+    if (Number.isNaN(date.getTime())) return raw;
+    return date.toLocaleString();
+  }
+
+  function listFrom(data, key) {
+    if (!data) return [];
+    if (Array.isArray(data[key])) return data[key];
+    return [];
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Invite link copied', 'success');
+    } catch (_) {
+      showToast('Select the link and copy it', 'info');
+    }
+  }
+
+  function renderInviteResult(invite) {
+    const box = document.getElementById('adminInviteResult');
+    if (!box || !invite || !invite.code) return;
+    const link = inviteLink(invite.code);
+    box.hidden = false;
+    box.innerHTML = `
+      <div class="admin-code">${escapeHtml(invite.code)}</div>
+      <p class="admin-meta">${invite.expires_at ? 'Expires ' + escapeHtml(formatWhen(invite.expires_at)) : 'No expiry'}</p>
+      <div class="admin-link-row">
+        <input class="setting-input admin-link-input" readonly value="${escapeHtml(link)}" aria-label="Invite link">
+        <button type="button" class="btn-admin-primary" data-copy-invite>Copy link</button>
+      </div>`;
+    const copyBtn = box.querySelector('[data-copy-invite]');
+    const input = box.querySelector('input');
+    if (copyBtn) copyBtn.addEventListener('click', () => copyText(link));
+    if (input) input.addEventListener('focus', () => input.select());
+  }
+
+  function renderInviteList(invites, note) {
+    const el = document.getElementById('adminInvites');
+    if (!el) return;
+    if (note) {
+      el.innerHTML = '<p class="home-inline-note">' + escapeHtml(note) + '</p>';
+      return;
+    }
+    if (!invites.length) {
+      el.innerHTML = '<p class="home-inline-note">No invites yet.</p>';
+      return;
+    }
+    el.innerHTML = invites.map(inv => {
+      const code = inv.code || inv.invite_code || '';
+      const used = inv.used || inv.used_at || inv.redeemed_at || inv.used_by;
+      const revoked = inv.revoked || inv.revoked_at;
+      const status = revoked ? 'Revoked' : used ? 'Used' : 'Open';
+      const expiry = inv.expires_at ? ' · Expires ' + escapeHtml(formatWhen(inv.expires_at)) : '';
+      const action = revoked || used ? '' : `<button type="button" class="btn-danger-quiet" data-revoke-invite="${escapeHtml(code)}">Revoke</button>`;
+      return `
+        <div class="admin-row">
+          <div>
+            <div class="admin-row-title">${escapeHtml(code)}</div>
+            <div class="admin-meta">${escapeHtml(status)}${expiry}</div>
+          </div>
+          ${action}
+        </div>`;
+    }).join('');
+    el.querySelectorAll('[data-revoke-invite]').forEach(btn => {
+      btn.addEventListener('click', () => revokeInvite(btn.getAttribute('data-revoke-invite')));
+    });
+  }
+
+  function renderUserList(users, note) {
+    const el = document.getElementById('adminUsers');
+    if (!el) return;
+    if (note) {
+      el.innerHTML = '<p class="home-inline-note">' + escapeHtml(note) + '</p>';
+      return;
+    }
+    if (!users.length) {
+      el.innerHTML = '<p class="home-inline-note">No accounts yet.</p>';
+      return;
+    }
+    el.innerHTML = users.map(user => {
+      const id = user.id;
+      const name = user.display_name || 'User';
+      const email = user.email || '';
+      const you = currentUser && String(currentUser.id) === String(id);
+      return `
+        <div class="admin-row">
+          <div>
+            <div class="admin-row-title">${escapeHtml(name)}${user.is_admin ? ' · Admin' : ''}${you ? ' · You' : ''}</div>
+            <div class="admin-meta">${escapeHtml(email)}</div>
+          </div>
+          <button type="button" class="btn-danger-quiet" data-delete-user="${escapeHtml(id)}" data-delete-email="${escapeHtml(email)}">Delete</button>
+        </div>`;
+    }).join('');
+    el.querySelectorAll('[data-delete-user]').forEach(btn => {
+      btn.addEventListener('click', () => deleteAdminUser(btn.getAttribute('data-delete-user'), btn.getAttribute('data-delete-email')));
+    });
+  }
+
+  async function loadAdminLists() {
+    if (guestMode || !currentUser || currentUser.is_admin !== true) return;
+    const invitesEl = document.getElementById('adminInvites');
+    const usersEl = document.getElementById('adminUsers');
+    if (invitesEl) invitesEl.innerHTML = '<p class="home-inline-note">Loading invites…</p>';
+    if (usersEl) usersEl.innerHTML = '<p class="home-inline-note">Loading people…</p>';
+
+    const invitesRes = await apiRequest('/admin/invites', { method: 'GET' });
+    if (guestMode) return;
+    if (invitesRes.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!invitesRes.ok) {
+      renderInviteList([], routeMissingMessage(invitesRes, "Invite list isn't available on the server yet."));
+    } else {
+      renderInviteList(listFrom(invitesRes.data, 'invites'));
+    }
+
+    const usersRes = await apiRequest('/admin/users', { method: 'GET' });
+    if (guestMode) return;
+    if (usersRes.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!usersRes.ok) {
+      renderUserList([], routeMissingMessage(usersRes, "The people list isn't available on the server yet."));
+    } else {
+      renderUserList(listFrom(usersRes.data, 'users'));
+    }
+  }
+
+  async function createInvite(event) {
+    event.preventDefault();
+    if (guestMode || !currentUser || currentUser.is_admin !== true) return;
+    hideAuthError('adminInviteError');
+    const expiresInput = document.getElementById('inviteExpires');
+    const raw = expiresInput ? expiresInput.value.trim() : '';
+    const body = {};
+    if (raw) {
+      const days = Number(raw);
+      if (!Number.isInteger(days) || days < 1 || days > 365) {
+        showAuthError('adminInviteError', 'Enter a whole number of days from 1 to 365, or leave it blank.');
+        return;
+      }
+      body.expires_in_days = days;
+    }
+    setButtonLoading('createInviteBtn', true);
+    const result = await apiRequest('/admin/invites', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    setButtonLoading('createInviteBtn', false);
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      showAuthError('adminInviteError', routeMissingMessage(result, "Creating invites isn't available on the server yet."));
+      return;
+    }
+    const invite = result.data && result.data.code ? result.data : (result.data && result.data.invite);
+    if (!invite || !invite.code) {
+      showAuthError('adminInviteError', 'The server did not return an invite code.');
+      return;
+    }
+    renderInviteResult(invite);
+    showToast('Invite created', 'success');
+    loadAdminLists();
+  }
+
+  async function revokeInvite(code) {
+    if (!code || guestMode) return;
+    const result = await apiRequest('/admin/invites/' + encodeURIComponent(code), { method: 'DELETE' });
+    if (!result.ok) {
+      showToast(routeMissingMessage(result, "Revoking invites isn't available on the server yet."), result.status === 404 ? 'info' : 'error');
+      return;
+    }
+    showToast('Invite revoked', 'success');
+    loadAdminLists();
+  }
+
+  async function deleteAdminUser(id, email) {
+    if (id == null || id === '' || guestMode) return;
+    const label = email || 'this person';
+    if (!confirm('Delete ' + label + '? They will lose access.')) return;
+    const result = await apiRequest('/admin/users/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (!result.ok) {
+      showToast(routeMissingMessage(result, "Deleting people isn't available on the server yet."), result.status === 404 ? 'info' : 'error');
+      return;
+    }
+    showToast('Account removed', 'success');
+    if (currentUser && String(currentUser.id) === String(id)) {
+      clearStoredSession();
+      authToken = null;
+      currentUser = null;
+      guestMode = false;
+      setSessionChrome();
+      showAuthScreen();
+      return;
+    }
+    loadAdminLists();
+  }
+
+  function initAdmin() {
+    const form = document.getElementById('adminInviteForm');
+    if (form && form.dataset.bound !== '1') {
+      form.dataset.bound = '1';
+      form.addEventListener('submit', createInvite);
+    }
+    const refresh = document.getElementById('refreshAdminBtn');
+    if (refresh && refresh.dataset.bound !== '1') {
+      refresh.dataset.bound = '1';
+      refresh.addEventListener('click', loadAdminLists);
+    }
+  }
+
   function initDashboard() {
     initTheme();
-    // Show skeleton briefly, then render
+    if (guestMode) {
+      showSkeleton();
+      setTimeout(() => {
+        handleHash();
+      }, 200);
+      return;
+    }
     showSkeleton();
-    setTimeout(() => {
-      handleHash();
-    }, 200);
+    handleHash();
+    loadHomeDevices();
   }
 
   // =============================================
   // INIT
   // =============================================
   async function init() {
+    ensureSampleSnapshot();
     initTheme();
     initAuthUI();
+    initDeleteAccount();
+    initAdmin();
+    bindSyncButton();
+    applyInviteFromUrl();
 
     // Deep link: sample home only. Do not call /auth/me or anything else.
     if (wantsGuestDemo()) {
@@ -1886,18 +2513,31 @@
       return;
     }
 
+    const stored = readStoredSession();
+    if (!stored) {
+      showAuthScreen();
+      return;
+    }
+
+    authToken = stored.token;
     const result = await checkSession();
     // A visitor may have opened the demo while the session check was in flight.
     if (guestMode) return;
     if (result.ok && result.data && result.data.user) {
       currentUser = result.data.user;
+      writeStoredSession(authToken, currentUser);
       onAuthSuccess();
-    } else {
-      authToken = null;
-      currentUser = null;
-      if (result.offline) showAuthGuidance(AUTH_NOTE_UNREACHABLE);
-      showAuthScreen();
+      return;
     }
+    if (result.offline) {
+      showAuthGuidance(AUTH_NOTE_UNREACHABLE);
+      showAuthScreen();
+      return;
+    }
+    clearStoredSession();
+    authToken = null;
+    currentUser = null;
+    showAuthScreen();
   }
 
   // Wait for DOM

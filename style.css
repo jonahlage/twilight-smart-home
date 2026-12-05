@@ -2146,3 +2146,325 @@ html, body {
 .toast-notification.info {
   border-color: oklch(from var(--color-accent) l c h / 0.55);
 }
+
+/* Hidden must win over component display values such as flex. */
+[hidden] {
+  display: none !important;
+}
+
+/* ===== SAMPLE ENERGY + EMPTY HOME ===== */
+.sample-data-banner,
+.sample-data-badge,
+.sample-data-tag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--color-warning-highlight);
+  color: var(--color-warning);
+  border: 1px solid oklch(from var(--color-warning) l c h / 0.45);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+.sample-data-banner {
+  margin: 0 0 var(--space-4);
+}
+
+.sample-data-badge {
+  margin-bottom: var(--space-3);
+}
+
+.sample-data-tag {
+  margin-bottom: var(--space-2);
+}
+
+.kpi-card .sample-data-tag {
+  font-size: 0.7rem;
+  letter-spacing: 0;
+  padding: 0.2rem 0.55rem;
+  white-space: nowrap;
+}
+
+.energy-chart-container {
+  position: relative;
+}
+
+.home-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-3);
+  padding: var(--space-10) var(--space-4);
+  margin-bottom: var(--space-6);
+  background: var(--color-surface);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-muted);
+}
+
+.home-empty h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.home-empty p {
+  margin: 0;
+  max-width: 36rem;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.home-empty-icon {
+  width: 48px;
+  height: 48px;
+  color: var(--color-accent);
+}
+
+.home-empty-icon svg {
+  width: 48px;
+  height: 48px;
+}
+
+.auth-submit-btn.home-empty-action {
+  width: auto;
+  min-width: 11rem;
+  margin-top: var(--space-2);
+}
+
+.home-inline-note {
+  margin: 0 0 var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.device-card.offline {
+  opacity: 0.72;
+}
+
+.device-assign {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.device-room-input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-xs);
+  min-height: 40px;
+}
+
+.device-room-input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
+.favorite-btn {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.favorite-btn.on {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: var(--color-accent-highlight);
+}
+
+.favorite-btn:hover {
+  border-color: var(--color-accent);
+}
+
+/* ===== ADMIN + ACCOUNT DELETION ===== */
+.admin-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: 720px;
+}
+
+.settings-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.settings-card-header h3 {
+  margin: 0;
+}
+
+.admin-invite-form {
+  margin-bottom: var(--space-4);
+}
+
+.admin-field {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.admin-optional {
+  font-weight: 400;
+  color: var(--color-text-faint);
+}
+
+.admin-invite-row,
+.admin-link-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.admin-invite-row .setting-input,
+.admin-link-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+.admin-invite-result {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-divider);
+}
+
+.admin-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--color-text);
+}
+
+.admin-meta {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.admin-link-row {
+  margin-top: var(--space-3);
+}
+
+.admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.admin-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.admin-row-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.btn-admin-primary,
+.btn-danger,
+.btn-danger-quiet {
+  min-height: 40px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-admin-primary {
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+  border: none;
+  white-space: nowrap;
+}
+
+.btn-admin-primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+
+.btn-admin-primary:disabled,
+.btn-danger:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.btn-danger {
+  background: var(--color-danger);
+  color: var(--color-text-inverse);
+  border: none;
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.btn-danger-quiet {
+  background: transparent;
+  color: var(--color-danger);
+  border: 1px solid oklch(from var(--color-danger) l c h / 0.45);
+}
+
+.btn-danger-quiet:hover {
+  background: var(--color-danger-highlight);
+}
+
+.settings-danger h3 {
+  color: var(--color-danger);
+}
+
+@media (max-width: 640px) {
+  .admin-invite-row,
+  .admin-link-row,
+  .admin-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .btn-admin-primary,
+  .btn-danger,
+  .btn-danger-quiet {
+    width: 100%;
+  }
+
+  .home-empty {
+    padding: var(--space-8) var(--space-4);
+  }
+}
