@@ -4,14 +4,15 @@ A smart home dashboard that runs in the browser.
 
 **Live demo:** [jonahlage.github.io/twilight-smart-home](https://jonahlage.github.io/twilight-smart-home/)
 
-Open that page and choose **Try the demo**. No account and no server are required. [Promo video](https://jonahlage.github.io/twilight-smart-home/twilight-promo.mp4) (about 16 MB).
+The live site signs you up and signs you in against the hosted API at `https://twilight-api-production-553ca0b4.up.railway.app/api`. **Try the demo** is still there if you want the sample home with no account. [Promo video](https://jonahlage.github.io/twilight-smart-home/twilight-promo.mp4) (about 16 MB).
 
 ## Try the demo
 
-- **Try the demo** opens the full dashboard: devices, rooms, scenes, automations, and energy charts.
-- Sample data stays in that browser tab. Nothing is sent to a server. **Exit demo** returns to sign-in.
+- **Try the demo** opens the full dashboard: devices, rooms, scenes, automations, and energy charts. It does not call the API.
+- Sample data stays in that browser tab. **Exit demo** returns to sign-in without a logout request.
+- Signing up or signing in uses the hosted API. The page also checks for an existing session when it loads.
 - Govee and LIFX connect, sync, and control need a signed-in account and the API. In the demo those actions say so and do not call the network.
-- If no API is configured, or the server cannot be reached, sign-in explains that and points to the demo instead of a generic network error.
+- If the API base is cleared, or the server cannot be reached, sign-in explains that and points to the demo instead of a generic network error.
 
 ## Features
 
@@ -29,9 +30,7 @@ Sign-in and sign-up work when an API is available. The UI has dark and light the
 
 ## Connecting an API
 
-This repository is the static frontend. The live demo does not include a public API.
-
-`PRODUCTION_API_BASE` at the top of `app.js` is the production API root, with no trailing slash. Example: `https://api.example.com/api`. Leave it as an empty string for the GitHub Pages preview.
+This repository is the static frontend. `PRODUCTION_API_BASE` at the top of `app.js` is the production API root, with no trailing slash. It is set to `https://twilight-api-production-553ca0b4.up.railway.app/api`, which is what the live demo uses for sign-up and sign-in. Set it to an empty string to turn remote calls off.
 
 - A page served from `localhost`, `127.0.0.1`, or `::1` always calls `http://localhost:5000/api`.
 - Any other host uses `PRODUCTION_API_BASE`.

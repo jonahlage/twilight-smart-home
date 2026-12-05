@@ -7,11 +7,9 @@
   // AUTH STATE
   // =============================================
   // Public API root for the static site (GitHub Pages and any non-local host).
-  // Set this to an HTTPS URL with no trailing slash, for example:
-  //   https://api.example.com/api
-  // Leave it empty when no public backend is deployed. Local pages
-  // (localhost, 127.0.0.1, ::1) always use the local twilight-api.
-  const PRODUCTION_API_BASE = '';
+  // No trailing slash. Leave this empty to disable remote calls.
+  // Local pages (localhost, 127.0.0.1, ::1) always use the local twilight-api.
+  const PRODUCTION_API_BASE = 'https://twilight-api-production-553ca0b4.up.railway.app/api';
 
   const LOCAL_API_BASE = 'http://localhost:5000/api';
 
