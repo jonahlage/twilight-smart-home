@@ -2,14 +2,19 @@
 
 A smart home dashboard that runs in the browser.
 
-**Live demo:** [jonahlage.github.io/twilight-smart-home](https://jonahlage.github.io/twilight-smart-home/)
+[Promo video](https://jonahlage.github.io/twilight-smart-home/twilight-promo.mp4) (about 16 MB).
 
-The live site signs you up and signs you in against the hosted API at `https://twilight-api-production-553ca0b4.up.railway.app/api`. **Try the demo** is still there if you want the sample home with no account. [Promo video](https://jonahlage.github.io/twilight-smart-home/twilight-promo.mp4) (about 16 MB).
+## Links
+
+- **Live app:** [jonahlage.github.io/twilight-smart-home](https://jonahlage.github.io/twilight-smart-home/) — sign up and sign in against the hosted API. **Try the demo** is on that screen.
+- **Guest demo:** [jonahlage.github.io/twilight-smart-home/?demo=1](https://jonahlage.github.io/twilight-smart-home/?demo=1) — opens the sample home immediately and does not call the API. **Sign in** on that screen returns to the live app.
+
+The hosted API is `https://twilight-api-production-553ca0b4.up.railway.app/api`.
 
 ## Try the demo
 
-- **Try the demo** opens the full dashboard: devices, rooms, scenes, automations, and energy charts. It does not call the API.
-- Sample data stays in that browser tab. **Exit demo** returns to sign-in without a logout request.
+- **Try the demo**, or the `?demo=1` link above, opens the full dashboard: devices, rooms, scenes, automations, and energy charts. It does not call the API.
+- Sample data stays in that browser tab. **Sign in** in the banner (or the sidebar) returns to the real sign-in screen and does not send a logout request.
 - Signing up or signing in uses the hosted API. The page also checks for an existing session when it loads.
 - Govee and LIFX connect, sync, and control need a signed-in account and the API. In the demo those actions say so and do not call the network.
 - If the API base is cleared, or the server cannot be reached, sign-in explains that and points to the demo instead of a generic network error.

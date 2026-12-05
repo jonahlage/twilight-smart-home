@@ -212,9 +212,26 @@
     const btn = document.getElementById('signOutBtn');
     const banner = document.getElementById('guestBanner');
     document.body.classList.toggle('is-guest', guestMode);
-    if (label) label.textContent = guestMode ? 'Exit demo' : 'Sign Out';
-    if (btn) btn.setAttribute('aria-label', guestMode ? 'Exit demo' : 'Sign out');
+    if (label) label.textContent = guestMode ? 'Sign in' : 'Sign Out';
+    if (btn) btn.setAttribute('aria-label', guestMode ? 'Leave the demo and sign in' : 'Sign out');
     if (banner) banner.hidden = !guestMode;
+  }
+
+  // ?demo=1 opens the sample home and skips the session check.
+  // ?demo and ?demo=true do the same. ?demo=0 stays on sign-in.
+  function wantsGuestDemo() {
+    const params = new URLSearchParams(location.search);
+    if (!params.has('demo')) return false;
+    const value = (params.get('demo') || '').toLowerCase();
+    return value === '' || value === '1' || value === 'true';
+  }
+
+  function clearDemoParam() {
+    const url = new URL(location.href);
+    if (!url.searchParams.has('demo')) return;
+    url.searchParams.delete('demo');
+    const next = url.pathname + url.search + url.hash;
+    history.replaceState(null, '', next);
   }
 
   function enterGuestMode() {
@@ -230,6 +247,7 @@
   async function leaveSession() {
     const wasGuest = guestMode;
     guestMode = false;
+    if (wasGuest) clearDemoParam();
     if (!wasGuest && API_BASE) {
       await logoutUser();
     }
@@ -1854,6 +1872,12 @@
   async function init() {
     initTheme();
     initAuthUI();
+
+    // Deep link: sample home only. Do not call /auth/me or anything else.
+    if (wantsGuestDemo()) {
+      enterGuestMode();
+      return;
+    }
 
     // No public API on this host: stay on the auth screen and do not fetch.
     if (!API_BASE) {
