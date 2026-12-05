@@ -123,6 +123,12 @@
               </div>
             </div>
 
+            <div class="auth-field">
+              <label for="regInvite">Invite code</label>
+              <input type="text" id="regInvite" name="invite_code" placeholder="From the person who invited you" autocomplete="off" maxlength="64" spellcheck="false">
+              <p class="auth-field-hint">An invite is required for most people. A link with <span class="auth-code">?invite=</span> fills this in.</p>
+            </div>
+
             <div class="auth-error" id="registerError" role="alert"></div>
 
             <button type="submit" class="auth-submit-btn" id="registerBtn">
@@ -206,6 +212,12 @@
               Settings
             </a>
           </li>
+          <li id="adminNavItem" hidden>
+            <a class="nav-item" data-view="admin" href="#admin" role="button" tabindex="0">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              Admin
+            </a>
+          </li>
         </ul>
       </nav>
 
@@ -266,17 +278,17 @@
           <div class="welcome-text">
             <h1>Good afternoon, <span>Jonah</span></h1>
             <div class="welcome-meta">
-              <span class="meta-item">
+              <span class="meta-item" id="welcomeTemp">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
-                72°F inside
+                <span id="welcomeTempText">72°F inside</span>
               </span>
               <span class="meta-item" id="lightsOnMeta">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
                 <span id="lightsOnCount">3</span> lights on
               </span>
-              <span class="meta-item">
+              <span class="meta-item" id="welcomeLocks">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                All doors locked
+                <span id="welcomeLocksText">All doors locked</span>
               </span>
             </div>
           </div>
@@ -290,13 +302,15 @@
           <div class="kpi-card">
             <div class="kpi-label">Active Devices</div>
             <div class="kpi-value" id="kpiActiveDevices">12/18</div>
-            <div class="kpi-meta kpi-trend-up">
+            <div class="kpi-meta kpi-trend-up" id="kpiActiveTrend">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/></svg>
               2 more than yesterday
             </div>
+            <div class="kpi-meta" id="kpiActiveLive" hidden>In your home</div>
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Energy Usage</div>
+            <div class="sample-data-tag" id="energyKpiTag" hidden>Coming soon: sample data</div>
             <div class="kpi-value">2.4 <span style="font-size: var(--text-sm); font-weight: 400;">kWh</span></div>
             <div class="kpi-meta kpi-trend-down">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/></svg>
@@ -304,12 +318,12 @@
             </div>
             <canvas class="kpi-sparkline" id="sparklineEnergy"></canvas>
           </div>
-          <div class="kpi-card">
+          <div class="kpi-card" id="kpiTempCard">
             <div class="kpi-label">Temperature</div>
             <div class="kpi-value">72°<span style="font-size: var(--text-sm); font-weight: 400;">F</span></div>
             <div class="kpi-meta">Target: 72°F</div>
           </div>
-          <div class="kpi-card">
+          <div class="kpi-card" id="kpiHumidityCard">
             <div class="kpi-label">Humidity</div>
             <div class="kpi-value">45<span style="font-size: var(--text-sm); font-weight: 400;">%</span></div>
             <div class="kpi-meta kpi-trend-up">Optimal range</div>
@@ -317,21 +331,26 @@
         </div>
 
         <!-- Favorite Devices -->
-        <div class="section-header">
-          <h2 class="section-title">Favorite Devices</h2>
-          <a class="section-link" href="#devices">View all</a>
-        </div>
-        <div class="device-grid" id="favoriteDevices">
-          <!-- Populated by JS -->
+        <div id="dashboardDevicesBlock">
+          <div class="section-header">
+            <h2 class="section-title">Favorite Devices</h2>
+            <a class="section-link" href="#devices">View all</a>
+          </div>
+          <div id="dashboardEmpty"></div>
+          <div class="device-grid" id="favoriteDevices">
+            <!-- Populated by JS -->
+          </div>
         </div>
 
         <!-- Rooms Overview -->
-        <div class="section-header">
-          <h2 class="section-title">Rooms</h2>
-          <a class="section-link" href="#rooms">View all</a>
-        </div>
-        <div class="rooms-scroll" id="roomsScroll">
-          <!-- Populated by JS -->
+        <div id="dashboardRoomsBlock">
+          <div class="section-header">
+            <h2 class="section-title">Rooms</h2>
+            <a class="section-link" href="#rooms">View all</a>
+          </div>
+          <div class="rooms-scroll" id="roomsScroll">
+            <!-- Populated by JS -->
+          </div>
         </div>
 
         <!-- Scenes -->
@@ -349,6 +368,7 @@
         <div class="section-header" style="margin-top:0;">
           <h2 class="section-title">All Rooms</h2>
         </div>
+        <div id="roomsEmpty"></div>
         <div class="rooms-view-grid" id="roomsViewGrid">
           <!-- Populated by JS -->
         </div>
@@ -358,42 +378,17 @@
       <section class="view" id="view-devices">
         <div class="section-header" style="margin-top:0;">
           <h2 class="section-title">All Devices</h2>
+          <button class="btn-sync-all" id="syncSmartBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            Refresh
+          </button>
         </div>
-
-        <!-- Device source tabs -->
-        <div class="device-source-tabs">
-          <button class="device-source-tab active" data-source="local">Local Devices</button>
-          <button class="device-source-tab" data-source="smart">Smart Devices</button>
+        <div class="filter-bar" id="filterBar">
+          <!-- Populated by JS -->
         </div>
-
-        <!-- Local devices section -->
-        <div id="localDevicesSection">
-          <div class="filter-bar" id="filterBar">
-            <!-- Populated by JS -->
-          </div>
-          <div class="device-grid" id="allDevicesGrid">
-            <!-- Populated by JS -->
-          </div>
-        </div>
-
-        <!-- Smart devices section (hidden by default) -->
-        <div id="smartDevicesSection" style="display:none;">
-          <div class="smart-devices-header">
-            <div class="smart-devices-count" id="smartDevicesCount">0 devices</div>
-            <button class="btn-sync-all" id="syncSmartBtn" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-              Refresh
-            </button>
-          </div>
-          <div class="smart-devices-empty" id="smartDevicesEmpty" style="display:none;">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="48" height="48"><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/><path d="M9 21h6"/><path d="M10 17v4"/><path d="M14 17v4"/></svg>
-            <h3>No smart devices connected</h3>
-            <p>Go to Settings to connect your Govee or LIFX account.</p>
-            <button class="auth-submit-btn" style="max-width:200px;margin:0 auto;" onclick="window.location.hash='#settings';">Go to Settings</button>
-          </div>
-          <div class="device-grid" id="smartDevicesGrid">
-            <!-- Populated by JS -->
-          </div>
+        <div id="devicesEmpty"></div>
+        <div class="device-grid" id="allDevicesGrid">
+          <!-- Populated by JS -->
         </div>
       </section>
 
@@ -422,6 +417,7 @@
         <div class="section-header" style="margin-top:0;">
           <h2 class="section-title">Energy Monitor</h2>
         </div>
+        <p class="sample-data-banner" id="energySampleNote" hidden>Coming soon: sample data</p>
         <div class="energy-cost-banner">
           <div class="cost-stat">
             <div class="cost-label">Today</div>
@@ -439,6 +435,7 @@
           </div>
         </div>
         <div class="energy-chart-container">
+          <span class="sample-data-badge" id="energyChartBadge" hidden>Coming soon: sample data</span>
           <div class="energy-chart-header">
             <h3 style="font-family: var(--font-display); font-weight: 600;">Usage Overview</h3>
             <div class="chart-tabs">
@@ -456,6 +453,42 @@
         </div>
         <div class="energy-breakdown" id="energyBreakdown">
           <!-- Populated by JS -->
+        </div>
+      </section>
+
+      <!-- ADMIN VIEW -->
+      <section class="view" id="view-admin">
+        <div class="section-header" style="margin-top:0;">
+          <h2 class="section-title">Admin</h2>
+        </div>
+        <div class="admin-stack" id="adminRoot">
+          <div class="settings-card">
+            <h3>Invite someone</h3>
+            <p class="settings-card-desc">Create a one-time code. The link opens sign-up with the code filled in.</p>
+            <form id="adminInviteForm" class="admin-invite-form" autocomplete="off">
+              <label class="admin-field" for="inviteExpires">Expires in days <span class="admin-optional">optional</span></label>
+              <div class="admin-invite-row">
+                <input class="setting-input" id="inviteExpires" type="number" min="1" max="365" step="1" inputmode="numeric" placeholder="No expiry" aria-describedby="adminInviteError">
+                <button type="submit" class="btn-admin-primary" id="createInviteBtn">Create invite</button>
+              </div>
+              <div class="auth-error" id="adminInviteError" role="alert"></div>
+            </form>
+            <div id="adminInviteResult" class="admin-invite-result" hidden></div>
+          </div>
+
+          <div class="settings-card">
+            <div class="settings-card-header">
+              <h3>Invites</h3>
+              <button type="button" class="btn-sync-all" id="refreshAdminBtn">Refresh</button>
+            </div>
+            <div id="adminInvites" class="admin-list" aria-live="polite"></div>
+          </div>
+
+          <div class="settings-card">
+            <h3>People</h3>
+            <p class="settings-card-desc">Names and emails only. Provider keys stay on the server.</p>
+            <div id="adminUsers" class="admin-list" aria-live="polite"></div>
+          </div>
         </div>
       </section>
 
@@ -603,6 +636,24 @@
               </div>
               <span class="setting-value" style="color: var(--color-success);">● Online</span>
             </div>
+          </div>
+
+          <div class="settings-card settings-danger" id="deleteAccountCard" hidden>
+            <h3>Delete account</h3>
+            <p class="settings-card-desc">This removes your TwiLight account, devices, and connected provider keys. It cannot be undone.</p>
+            <form id="deleteAccountForm" autocomplete="off">
+              <div class="auth-field">
+                <label for="deleteAccountPassword">Password</label>
+                <div class="password-wrapper">
+                  <input type="password" id="deleteAccountPassword" name="password" placeholder="Confirm your password" autocomplete="current-password" minlength="8">
+                  <button type="button" class="password-toggle" aria-label="Show password" tabindex="-1">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="auth-error" id="deleteAccountError" role="alert"></div>
+              <button type="submit" class="btn-danger" id="deleteAccountBtn">Delete my account</button>
+            </form>
           </div>
         </div>
       </section>
