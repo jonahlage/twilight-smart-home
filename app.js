@@ -223,13 +223,10 @@
     const nameEl = document.getElementById('sidebarUserName');
     const emailEl = document.getElementById('sidebarUserEmail');
     const avatarEl = document.getElementById('sidebarAvatar');
-    const welcomeEl = document.querySelector('.welcome-text h1 span');
-
     const displayName = currentUser.display_name || 'User';
     if (nameEl) nameEl.textContent = displayName;
     if (emailEl) emailEl.textContent = currentUser.email || '';
     if (avatarEl) avatarEl.textContent = displayName.charAt(0).toUpperCase();
-    if (welcomeEl) welcomeEl.textContent = displayName;
 
     const profileName = document.getElementById('settingDisplayName');
     const profileEmail = document.getElementById('settingUserEmail');
@@ -264,7 +261,7 @@
     if (banner) banner.hidden = !guestMode;
 
     const signedIn = !guestMode && !!currentUser;
-    ['energySampleNote', 'energyChartBadge', 'energyKpiTag'].forEach(id => {
+    ['energySampleNote', 'energyKpiTag'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.hidden = !signedIn;
     });
@@ -953,6 +950,12 @@
     return id.charAt(0).toUpperCase() + id.slice(1);
   }
 
+  function deviceRoomMeta(d) {
+    const room = d.room || 'Unassigned';
+    if (!d.provider) return room;
+    return room + ' · ' + providerLabel(d.provider);
+  }
+
   function getRoomIcon(iconName) {
     return icons[iconName] || icons.sofa;
   }
@@ -1279,7 +1282,6 @@
     renderRoomsScroll();
     renderScenesGrid();
     updateKPIs();
-    updateWelcomeFacts();
     renderSparkline();
   }
 
@@ -1291,33 +1293,6 @@
     const live = document.getElementById('kpiActiveLive');
     if (live && !guestMode) live.textContent = total ? 'In your home' : 'No devices yet';
     updateClimateCards();
-
-    const lightsOn = state.devices.filter(d => d.type === 'light' && d.on).length;
-    const lightsOnEl = document.getElementById('lightsOnCount');
-    if (lightsOnEl) lightsOnEl.textContent = lightsOn;
-  }
-
-  function updateWelcomeFacts() {
-    const tempWrap = document.getElementById('welcomeTemp');
-    const tempText = document.getElementById('welcomeTempText');
-    const lockWrap = document.getElementById('welcomeLocks');
-    const lockText = document.getElementById('welcomeLocksText');
-    if (guestMode) {
-      if (tempWrap) tempWrap.hidden = false;
-      if (tempText) tempText.textContent = '72°F inside';
-      if (lockWrap) lockWrap.hidden = false;
-      if (lockText) lockText.textContent = 'All doors locked';
-      return;
-    }
-    const thermos = state.devices.filter(d => d.type === 'thermostat' && d.temp != null);
-    if (tempWrap) tempWrap.hidden = thermos.length === 0;
-    if (tempText && thermos.length) tempText.textContent = thermos[0].temp + '°F inside';
-    const locks = state.devices.filter(d => d.type === 'lock');
-    if (lockWrap) lockWrap.hidden = locks.length === 0;
-    if (lockText && locks.length) {
-      const unlocked = locks.filter(d => d.locked === false).length;
-      lockText.textContent = unlocked ? unlocked + ' unlocked' : 'All doors locked';
-    }
   }
 
   function renderSparkline() {
@@ -1367,7 +1342,10 @@
 
     if (!guestMode && !homeReady) {
       if (empty) empty.innerHTML = '';
-      if (roomsBlock) roomsBlock.hidden = true;
+      if (header) header.hidden = false;
+      if (roomsBlock) roomsBlock.hidden = false;
+      container.innerHTML = skeletonDeviceCards(4);
+      container.setAttribute('aria-busy', 'true');
       return;
     }
 
@@ -1385,6 +1363,7 @@
     if (empty) empty.innerHTML = '';
     if (header) header.hidden = false;
     if (roomsBlock) roomsBlock.hidden = false;
+    container.removeAttribute('aria-busy');
     const favs = state.devices.filter(d => d.favorite);
     if (!favs.length) {
       container.innerHTML = '<p class="home-inline-note">Star a device to pin it here.</p>';
@@ -1473,12 +1452,6 @@
       if (star) assign = `<div class="device-assign">${star}</div>`;
     }
 
-    let provider = '';
-    if (d.provider) {
-      const providerClass = d.provider === 'govee' || d.provider === 'lifx' || d.provider === 'homeassistant' ? d.provider : 'other';
-      provider = `<div class="provider-badge ${providerClass}">${escapeHtml(providerLabel(d.provider))}</div>`;
-    }
-
     const toggle = power
       ? `<div class="toggle-switch${d.on ? ' on' : ''}" data-device-key="${key}" role="switch" aria-checked="${d.on ? 'true' : 'false'}" aria-label="Toggle ${name}" tabindex="0"></div>`
       : '';
@@ -1504,8 +1477,7 @@
           ${rename}
         </div>
         ${vendorLine}
-        <div class="device-room">${escapeHtml(d.room || 'Unassigned')}</div>
-        ${provider}
+        <div class="device-room">${escapeHtml(deviceRoomMeta(d))}</div>
         <div class="device-status">${escapeHtml(getStatusText(d))}</div>
         ${controls}
         ${assign}
@@ -2208,16 +2180,16 @@
     if (!scenes.skipped) {
       const sceneButtons = scenes.ready
         ? (scenes.scenes.length ? renderSceneButtons(device, 'scene', scenes.scenes) : '<p class="device-detail-note">No scenes returned.</p>')
-        : '<p class="device-detail-note">Loading scenes…</p>';
+        : skeletonSceneChips();
       const diyButtons = !flags.diy_scenes ? '' : (scenes.ready
         ? (scenes.diy.length ? renderSceneButtons(device, 'diy', scenes.diy) : '<p class="device-detail-note">No DIY scenes returned.</p>')
-        : '<p class="device-detail-note">Loading DIY scenes…</p>');
+        : skeletonSceneChips());
       const sceneError = scenes.error ? `<p class="device-inline-error" role="alert">${escapeHtml(scenes.error)}</p>` : '';
       sceneBlock = `
         <div class="device-detail-section">
           <h4>Scenes</h4>
-          <div class="scene-chip-row">${sceneButtons}</div>
-          ${flags.diy_scenes ? `<h4>DIY scenes</h4><div class="scene-chip-row">${diyButtons}</div>` : ''}
+          <div class="scene-chip-row"${scenes.ready ? '' : ' aria-busy="true"'}>${sceneButtons}</div>
+          ${flags.diy_scenes ? `<h4>DIY scenes</h4><div class="scene-chip-row"${scenes.ready ? '' : ' aria-busy="true"'}>${diyButtons}</div>` : ''}
           ${sceneError}
         </div>`;
     }
@@ -2249,7 +2221,6 @@
       segmentBlock = `
         <div class="device-detail-section">
           <h4>Segments</h4>
-          <p class="device-detail-note">Pick one or more segments, then set their color or brightness.</p>
           <div class="segment-actions">
             <button type="button" class="btn-sync-all" data-segment-all>Select all</button>
             <button type="button" class="btn-sync-all" data-segment-clear>Clear</button>
@@ -2355,6 +2326,12 @@
   function renderRoomsScroll() {
     const container = document.getElementById('roomsScroll');
     if (!container) return;
+    if (!guestMode && !homeReady) {
+      container.innerHTML = skeletonDashboardRoomCards(4);
+      container.setAttribute('aria-busy', 'true');
+      return;
+    }
+    container.removeAttribute('aria-busy');
     container.innerHTML = state.rooms.map(room => {
       const devicesInRoom = state.devices.filter(d => d.room === room.name);
       const activeCount = devicesInRoom.filter(d => d.on).length;
@@ -2396,12 +2373,10 @@
     const scene = state.scenes.find(s => s.id === sceneId);
     if (!scene) return;
 
-    // Animate scene card
-    const card = document.querySelector(`.scene-card[data-scene="${sceneId}"]`);
-    if (card) {
+    document.querySelectorAll(`.scene-card[data-scene="${sceneId}"], .scene-detail-card[data-scene="${sceneId}"]`).forEach(card => {
       card.classList.add('activating');
       setTimeout(() => card.classList.remove('activating'), 800);
-    }
+    });
 
     if (!guestMode) {
       showToast('Scenes are still a sample. Your devices were not changed.', 'info');
@@ -2426,10 +2401,12 @@
     const empty = document.getElementById('roomsEmpty');
     if (!container) return;
     if (!guestMode && !homeReady) {
-      container.innerHTML = '<p class="home-inline-note">Loading your rooms…</p>';
+      container.innerHTML = skeletonRoomDetailCards(4);
+      container.setAttribute('aria-busy', 'true');
       if (empty) empty.innerHTML = '';
       return;
     }
+    container.removeAttribute('aria-busy');
     if (homeIsEmpty()) {
       container.innerHTML = '';
       if (empty) {
@@ -2443,7 +2420,7 @@
       const devicesInRoom = state.devices.filter(d => d.room === room.name);
       const activeCount = devicesInRoom.filter(d => d.on).length;
       return `
-        <div class="room-detail-card" tabindex="0">
+        <div class="room-detail-card">
           <div class="room-detail-header">
             <div class="room-detail-icon">${getRoomIcon(room.icon)}</div>
             <div>
@@ -2453,17 +2430,23 @@
           </div>
           <div class="room-devices-list">
             ${devicesInRoom.map(d => `
-              <div class="room-device-item">
+              <button type="button" class="room-device-item" data-device-key="${escapeHtml(d.key)}" aria-label="Open ${escapeHtml(d.name)}">
                 <div class="device-mini-name">
                   ${getDeviceIcon(d.type)}
                   ${escapeHtml(d.name)}
                 </div>
-                <div class="status-dot${d.on ? ' on' : ''}"></div>
-              </div>
+                <span class="room-device-trail">
+                  <span class="status-dot${d.on ? ' on' : ''}"></span>
+                  <span class="room-device-chevron" aria-hidden="true">›</span>
+                </span>
+              </button>
             `).join('')}
           </div>
         </div>`;
     }).join('');
+    container.querySelectorAll('.room-device-item[data-device-key]').forEach(item => {
+      item.addEventListener('click', () => openDeviceDetail(item.dataset.deviceKey));
+    });
   }
 
   // =============================================
@@ -2476,9 +2459,13 @@
     if (!guestMode && !homeReady) {
       if (empty) empty.innerHTML = '';
       if (filters) filters.hidden = true;
-      if (grid) grid.innerHTML = '<p class="home-inline-note">Loading your devices…</p>';
+      if (grid) {
+        grid.innerHTML = skeletonDeviceCards(6);
+        grid.setAttribute('aria-busy', 'true');
+      }
       return;
     }
+    if (grid) grid.removeAttribute('aria-busy');
     if (homeIsEmpty()) {
       if (filters) filters.hidden = true;
       if (grid) grid.innerHTML = '';
@@ -2557,7 +2544,7 @@
       }).filter(Boolean) : [];
 
       return `
-        <div class="scene-detail-card" tabindex="0">
+        <div class="scene-detail-card" data-scene="${scene.id}" tabindex="0" role="button" aria-label="Activate ${escapeHtml(scene.name)}">
           <div class="scene-detail-header">
             <span class="scene-detail-emoji">${scene.emoji}</span>
             <span class="scene-detail-name">${scene.name}</span>
@@ -2570,10 +2557,19 @@
         </div>`;
     }).join('');
 
+    container.querySelectorAll('.scene-detail-card[data-scene]').forEach(card => {
+      card.addEventListener('click', () => activateScene(parseInt(card.dataset.scene, 10)));
+      card.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        if (e.target !== card) return;
+        e.preventDefault();
+        activateScene(parseInt(card.dataset.scene, 10));
+      });
+    });
     container.querySelectorAll('.scene-activate-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        activateScene(parseInt(btn.dataset.scene));
+        activateScene(parseInt(btn.dataset.scene, 10));
       });
     });
   }
@@ -3106,7 +3102,7 @@
     const container = document.getElementById('automationList');
     if (!container) return;
     if (!state.automations.length) {
-      container.innerHTML = '<p class="home-inline-note">No automations yet. Create one to turn devices on at a time, or at sunrise and sunset.</p>';
+      container.innerHTML = '<p class="home-inline-note">No automations yet.</p>';
       return;
     }
     container.innerHTML = state.automations.map(auto => {
@@ -3115,7 +3111,7 @@
         ? `<div class="automation-summary">Last run · ${escapeHtml(runStatusLabel(auto.last_run.status))}${auto.last_run.finished_at ? ' · ' + escapeHtml(formatWhen(auto.last_run.finished_at)) : ''}</div>`
         : '<div class="automation-summary">No runs yet</div>';
       return `
-        <article class="automation-card">
+        <article class="automation-card" data-edit-automation-card="${escapeHtml(auto.id)}">
           <div class="automation-card-main">
             <div class="automation-icon">${automationIcon(auto)}</div>
             <div class="automation-info">
@@ -3137,7 +3133,8 @@
     }).join('');
 
     container.querySelectorAll('.toggle-switch[data-automation]').forEach(toggle => {
-      toggle.addEventListener('click', () => {
+      toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
         const auto = state.automations.find(item => String(item.id) === toggle.dataset.automation);
         if (auto) setAutomationEnabled(auto, !auto.enabled);
       });
@@ -3149,25 +3146,45 @@
       });
     });
     container.querySelectorAll('[data-edit-automation]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const auto = state.automations.find(item => String(item.id) === btn.dataset.editAutomation);
-        if (!auto) return;
-        automationDraft = draftFromAutomation(auto);
-        automationEditorKey += 1;
-        renderAutomationEditor();
-        const editor = document.getElementById('automationEditor');
-        if (editor) editor.scrollIntoView({ block: 'nearest' });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openAutomationEditor(btn.dataset.editAutomation);
+      });
+    });
+    container.querySelectorAll('.automation-card[data-edit-automation-card]').forEach(card => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button, a, input, select, textarea, label, .toggle-switch, .automation-history')) return;
+        openAutomationEditor(card.dataset.editAutomationCard);
       });
     });
     container.querySelectorAll('[data-run-automation]').forEach(btn => {
-      btn.addEventListener('click', () => runAutomationNow(btn.dataset.runAutomation));
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        runAutomationNow(btn.dataset.runAutomation);
+      });
     });
     container.querySelectorAll('[data-delete-automation]').forEach(btn => {
-      btn.addEventListener('click', () => deleteAutomation(btn.dataset.deleteAutomation));
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteAutomation(btn.dataset.deleteAutomation);
+      });
     });
     container.querySelectorAll('[data-history-automation]').forEach(btn => {
-      btn.addEventListener('click', () => toggleAutomationHistory(btn));
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleAutomationHistory(btn);
+      });
     });
+  }
+
+  function openAutomationEditor(id) {
+    const auto = state.automations.find(item => String(item.id) === String(id));
+    if (!auto) return;
+    automationDraft = draftFromAutomation(auto);
+    automationEditorKey += 1;
+    renderAutomationEditor();
+    const editor = document.getElementById('automationEditor');
+    if (editor) editor.scrollIntoView({ block: 'nearest' });
   }
 
   function runStatusLabel(status) {
@@ -3201,15 +3218,18 @@
     if (!open) return;
     panel.hidden = false;
     btn.setAttribute('aria-expanded', 'true');
-    panel.innerHTML = '<p class="automation-summary">Loading history…</p>';
+    panel.innerHTML = skeletonHistoryRows();
+    panel.setAttribute('aria-busy', 'true');
     if (guestMode) {
       const auto = state.automations.find(item => String(item.id) === String(id));
       const runs = auto && auto._runs ? auto._runs : (auto && auto.last_run ? [auto.last_run] : []);
       renderRunHistory(panel, runs);
+      panel.removeAttribute('aria-busy');
       return;
     }
     const result = await apiRequest('/automations/' + encodeURIComponent(id) + '/runs', { method: 'GET' });
     if (guestMode) return;
+    panel.removeAttribute('aria-busy');
     if (!result.ok) {
       panel.innerHTML = '<p class="automation-summary">' + escapeHtml(result.error || 'Could not load history.') + '</p>';
       return;
@@ -3323,20 +3343,25 @@
     note.hidden = false;
     if (guestMode) {
       const zone = locationIsSaved() ? homeLocation.timezone : 'America/Chicago';
-      note.innerHTML = 'Times are in ' + escapeHtml(zone) + '. <a href="#settings">Change location</a> Sample rules stay in this tab and are not saved on a server.';
+      note.innerHTML = 'Times are in ' + escapeHtml(zone) + '.';
       return;
     }
     if (locationIsSaved()) {
-      note.innerHTML = 'Times are in ' + escapeHtml(homeLocation.timezone) + '. <a href="#settings">Change location</a>';
+      note.innerHTML = 'Times are in ' + escapeHtml(homeLocation.timezone) + '.';
       return;
     }
-    note.innerHTML = 'Set a home location in <a href="#settings">Settings</a> so clock times use your time zone. Sunrise and sunset stay unavailable until a latitude, longitude, and time zone are saved.';
+    note.innerHTML = 'Set a location in <a href="#settings">Settings</a> for sunrise and sunset.';
   }
 
   async function loadAutomations() {
     if (guestMode) {
       renderAutomationsView();
       return;
+    }
+    const container = document.getElementById('automationList');
+    if (container && !automationsLoaded) {
+      container.innerHTML = skeletonAutomationCards(3);
+      container.setAttribute('aria-busy', 'true');
     }
     const locationResult = await apiRequest('/me/location', { method: 'GET' });
     if (guestMode) return;
@@ -3351,9 +3376,9 @@
       await expireSession();
       return;
     }
-    const container = document.getElementById('automationList');
     if (!result.ok) {
       if (container) {
+        container.removeAttribute('aria-busy');
         container.innerHTML = '<p class="home-inline-note">' + escapeHtml(result.error || 'Could not load automations.') + '</p>';
       }
       renderAutomationNote();
@@ -3367,6 +3392,16 @@
   function renderAutomationsView() {
     renderAutomationNote();
     renderAutomationEditor();
+    if (!guestMode && !automationsLoaded) {
+      const container = document.getElementById('automationList');
+      if (container) {
+        container.innerHTML = skeletonAutomationCards(3);
+        container.setAttribute('aria-busy', 'true');
+      }
+      return;
+    }
+    const container = document.getElementById('automationList');
+    if (container) container.removeAttribute('aria-busy');
     renderAutomationList();
   }
 
@@ -3510,8 +3545,8 @@
 
   function defaultSmartProviders() {
     return [
-      { id: 'govee', name: 'Govee', description: 'Smart LED lights, strips, and home devices', key_label: 'Govee API Key', key_hint: 'Find at https://developer.govee.com — free tier available', connected: false },
-      { id: 'lifx', name: 'LIFX', description: 'Smart WiFi light bulbs and strips', key_label: 'LIFX Personal Access Token', key_hint: 'Generate at https://cloud.lifx.com/settings', connected: false },
+      { id: 'govee', name: 'Govee', description: 'Smart LED lights, strips, and home devices', key_label: 'Govee API Key', key_hint: 'developer.govee.com', connected: false },
+      { id: 'lifx', name: 'LIFX', description: 'Smart WiFi light bulbs and strips', key_label: 'LIFX Personal Access Token', key_hint: 'cloud.lifx.com/settings', connected: false },
       { id: 'homeassistant', name: 'Home Assistant', description: 'Entities from a Home Assistant instance reached over public HTTPS', key_label: 'Long-lived access token', key_hint: HA_HELP, connected: false },
     ];
   }
@@ -3628,11 +3663,12 @@
   // RENDER: SETTINGS VIEW (Smart Integrations)
   // =============================================
   function updateIntegrationCopy() {
-    const desc = document.getElementById('smartIntegrationsDesc');
     const note = document.getElementById('guestIntegrationNote');
-    const demo = integrationsNeedAccount();
-    if (desc) desc.hidden = demo;
-    if (note) note.hidden = !demo;
+    if (note) note.hidden = !integrationsNeedAccount();
+  }
+
+  function haHelpDetailsHtml() {
+    return `<details class="ha-help-details"><summary>How to get a token</summary><p class="ha-help">${escapeHtml(HA_HELP)}</p></details>`;
   }
 
   async function renderSettingsView() {
@@ -3677,7 +3713,7 @@
             <div class="smart-provider-desc">${escapeHtml(provider.description || '')}</div>
           </div>
         </div>
-        <p class="ha-help">${escapeHtml(HA_HELP)}</p>
+        ${connected ? '' : haHelpDetailsHtml()}
         <div class="smart-provider-status"><span class="status-indicator${connected ? ' connected' : ''}"></span> ${connected ? 'Connected' : 'Not connected'}${provider.last_sync ? ' · Last synced: ' + escapeHtml(formatRelativeTime(provider.last_sync)) : ''}</div>
         ${deviceList}
         ${form}
@@ -3831,8 +3867,20 @@
     connectModalProvider = provider;
 
     titleEl.textContent = `Connect ${prov.name}`;
-    hintEl.textContent = prov.key_hint || '';
+    if (hintEl) {
+      if (provider === 'homeassistant') {
+        hintEl.hidden = false;
+        hintEl.innerHTML = haHelpDetailsHtml();
+      } else if (prov.key_hint) {
+        hintEl.hidden = false;
+        hintEl.textContent = prov.key_hint;
+      } else {
+        hintEl.hidden = true;
+        hintEl.textContent = '';
+      }
+    }
     keyLabel.textContent = prov.key_label || 'API Key';
+    if (input) input.placeholder = prov.key_label || 'API key';
     iconEl.className = `smart-connect-icon smart-provider-logo ${provider}`;
     iconEl.textContent = prov.name.charAt(0);
     input.value = '';
@@ -3963,20 +4011,95 @@
   // =============================================
   // SKELETON LOADING SIMULATION
   // =============================================
-  function showSkeleton() {
-    const container = document.getElementById('favoriteDevices');
-    if (!container) return;
-    container.innerHTML = Array(6).fill(0).map(() => `
-      <div class="device-card" style="pointer-events:none;">
+  function skeletonDeviceCards(count) {
+    return Array(count).fill(0).map(() => `
+      <div class="device-card skeleton-card" aria-hidden="true">
         <div class="device-card-header">
-          <div class="device-icon skeleton" style="width:44px;height:44px;"></div>
-          <div class="skeleton" style="width:44px;height:24px;border-radius:9999px;"></div>
+          <div class="device-icon skeleton"></div>
+          <div class="skeleton skeleton-toggle"></div>
         </div>
         <div class="skeleton skeleton-text" style="width:70%;"></div>
         <div class="skeleton skeleton-text" style="width:50%;"></div>
-        <div class="skeleton skeleton-text" style="width:40%;margin-top:var(--space-2);"></div>
-      </div>
-    `).join('');
+        <div class="skeleton skeleton-text" style="width:40%;"></div>
+      </div>`).join('');
+  }
+
+  function skeletonDashboardRoomCards(count) {
+    return Array(count).fill(0).map(() => `
+      <div class="room-card skeleton-card" aria-hidden="true">
+        <div class="room-card-icon skeleton"></div>
+        <div class="skeleton skeleton-text" style="width:70%;"></div>
+        <div class="skeleton skeleton-text" style="width:50%;"></div>
+      </div>`).join('');
+  }
+
+  function skeletonRoomDetailCards(count) {
+    return Array(count).fill(0).map(() => `
+      <div class="room-detail-card skeleton-card" aria-hidden="true">
+        <div class="room-detail-header">
+          <div class="room-detail-icon skeleton"></div>
+          <div style="flex:1;">
+            <div class="skeleton skeleton-text" style="width:55%;"></div>
+            <div class="skeleton skeleton-text" style="width:40%;"></div>
+          </div>
+        </div>
+        <div class="skeleton skeleton-row"></div>
+        <div class="skeleton skeleton-row"></div>
+        <div class="skeleton skeleton-row"></div>
+      </div>`).join('');
+  }
+
+  function skeletonListRows(count) {
+    return Array(count).fill(0).map(() => `
+      <div class="admin-row skeleton-card" aria-hidden="true">
+        <div style="flex:1;">
+          <div class="skeleton skeleton-text" style="width:40%;"></div>
+          <div class="skeleton skeleton-text" style="width:60%;"></div>
+        </div>
+        <div class="skeleton skeleton-chip"></div>
+      </div>`).join('');
+  }
+
+  function skeletonAutomationCards(count) {
+    return Array(count).fill(0).map(() => `
+      <article class="automation-card skeleton-card" aria-hidden="true">
+        <div class="automation-card-main">
+          <div class="automation-icon skeleton"></div>
+          <div class="automation-info" style="flex:1;">
+            <div class="skeleton skeleton-text" style="width:45%;"></div>
+            <div class="skeleton skeleton-text" style="width:70%;"></div>
+          </div>
+          <div class="skeleton skeleton-toggle"></div>
+        </div>
+        <div class="skeleton skeleton-text" style="width:80%;"></div>
+        <div class="skeleton skeleton-row"></div>
+      </article>`).join('');
+  }
+
+  function skeletonHistoryRows() {
+    return `
+      <div class="skeleton skeleton-row" aria-hidden="true"></div>
+      <div class="skeleton skeleton-row" aria-hidden="true"></div>`;
+  }
+
+  function skeletonSceneChips() {
+    return `
+      <span class="skeleton skeleton-chip" aria-hidden="true"></span>
+      <span class="skeleton skeleton-chip" aria-hidden="true"></span>
+      <span class="skeleton skeleton-chip" aria-hidden="true"></span>`;
+  }
+
+  function showSkeleton() {
+    const container = document.getElementById('favoriteDevices');
+    if (container) {
+      container.innerHTML = skeletonDeviceCards(6);
+      container.setAttribute('aria-busy', 'true');
+    }
+    const rooms = document.getElementById('roomsScroll');
+    if (rooms) {
+      rooms.innerHTML = skeletonDashboardRoomCards(4);
+      rooms.setAttribute('aria-busy', 'true');
+    }
   }
 
   // =============================================
@@ -4142,7 +4265,7 @@
       <div class="home-empty">
         <div class="home-empty-icon" aria-hidden="true">${icons.bulb}</div>
         <h3>Your home is empty</h3>
-        <p>New accounts start with no devices. Connect Govee, LIFX, or Home Assistant in Settings, then sync.</p>
+        <p>Connect Govee, LIFX, or Home Assistant in Settings.</p>
         <button type="button" class="auth-submit-btn home-empty-action" data-go-settings>Go to Settings</button>
       </div>`;
   }
@@ -4446,6 +4569,7 @@
   function renderInviteList(invites, note) {
     const el = document.getElementById('adminInvites');
     if (!el) return;
+    el.removeAttribute('aria-busy');
     if (note) {
       el.innerHTML = '<p class="home-inline-note">' + escapeHtml(note) + '</p>';
       return;
@@ -4478,6 +4602,7 @@
   function renderUserList(users, note) {
     const el = document.getElementById('adminUsers');
     if (!el) return;
+    el.removeAttribute('aria-busy');
     if (note) {
       el.innerHTML = '<p class="home-inline-note">' + escapeHtml(note) + '</p>';
       return;
@@ -4536,8 +4661,14 @@
     if (guestMode || !currentUser || currentUser.is_admin !== true) return;
     const invitesEl = document.getElementById('adminInvites');
     const usersEl = document.getElementById('adminUsers');
-    if (invitesEl) invitesEl.innerHTML = '<p class="home-inline-note">Loading invites…</p>';
-    if (usersEl) usersEl.innerHTML = '<p class="home-inline-note">Loading people…</p>';
+    if (invitesEl) {
+      invitesEl.innerHTML = skeletonListRows(3);
+      invitesEl.setAttribute('aria-busy', 'true');
+    }
+    if (usersEl) {
+      usersEl.innerHTML = skeletonListRows(3);
+      usersEl.setAttribute('aria-busy', 'true');
+    }
 
     const invitesRes = await apiRequest('/admin/invites', { method: 'GET' });
     if (guestMode) return;

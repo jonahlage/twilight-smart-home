@@ -29,21 +29,6 @@
             <path d="M14 22v-6l4-3 4 3v6h-3v-4h-2v4z" fill="var(--color-text)" opacity="0.9"/>
           </svg>
           <h1 class="auth-brand-title">Twi<span>Light</span></h1>
-          <p class="auth-brand-tagline">Smart Home, Simplified</p>
-          <div class="auth-brand-features">
-            <div class="auth-feature">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-              Control all your devices
-            </div>
-            <div class="auth-feature">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10"/></svg>
-              Monitor energy usage
-            </div>
-            <div class="auth-feature">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
-              Automate your home
-            </div>
-          </div>
         </div>
         <div class="auth-glow"></div>
       </div>
@@ -52,14 +37,13 @@
       <div class="auth-form-panel">
         <div class="auth-form-container">
           <div class="auth-tabs">
-            <button class="auth-tab active" data-tab="login">Sign In</button>
-            <button class="auth-tab" data-tab="register">Sign Up</button>
+            <button class="auth-tab active" data-tab="login">Sign in</button>
+            <button class="auth-tab" data-tab="register">Create account</button>
           </div>
 
           <!-- Login Form -->
           <form class="auth-form" id="loginForm" autocomplete="on">
-            <h2>Welcome back</h2>
-            <p class="auth-form-subtitle">Sign in to your TwiLight home</p>
+            <h2>Sign in</h2>
 
             <div class="auth-field">
               <label for="loginEmail">Email</label>
@@ -81,7 +65,7 @@
             <div class="auth-error" id="loginError" role="alert"></div>
 
             <button type="submit" class="auth-submit-btn" id="loginBtn">
-              <span class="btn-text">Sign In</span>
+              <span class="btn-text">Sign in</span>
               <span class="btn-spinner"></span>
             </button>
           </form>
@@ -89,7 +73,6 @@
           <!-- Register Form -->
           <form class="auth-form" id="registerForm" style="display: none;" autocomplete="on">
             <h2>Create account</h2>
-            <p class="auth-form-subtitle">Start controlling your smart home</p>
 
             <div class="auth-field">
               <label for="regName">Display Name</label>
@@ -127,22 +110,21 @@
 
             <div class="auth-field">
               <label for="regInvite">Invite code</label>
-              <input type="text" id="regInvite" name="invite_code" placeholder="From the person who invited you" autocomplete="off" maxlength="64" spellcheck="false">
-              <p class="auth-field-hint">An invite is required for most people. A link with <span class="auth-code">?invite=</span> fills this in.</p>
+              <input type="text" id="regInvite" name="invite_code" placeholder="Invite code" autocomplete="off" maxlength="64" spellcheck="false">
             </div>
 
             <div class="auth-error" id="registerError" role="alert"></div>
 
             <button type="submit" class="auth-submit-btn" id="registerBtn">
-              <span class="btn-text">Create Account</span>
+              <span class="btn-text">Create account</span>
               <span class="btn-spinner"></span>
             </button>
           </form>
 
           <!-- Forgot password -->
           <form class="auth-form" id="forgotForm" style="display: none;" autocomplete="on">
-            <h2>Reset your password</h2>
-            <p class="auth-form-subtitle">Enter the email on your account. We'll send a link if that account exists.</p>
+            <h2>Reset password</h2>
+            <p class="auth-form-subtitle">We'll send a link if that account exists.</p>
 
             <div class="auth-field">
               <label for="forgotEmail">Email</label>
@@ -161,8 +143,7 @@
 
           <!-- New password from ?reset= -->
           <form class="auth-form" id="resetForm" style="display: none;" autocomplete="on" novalidate>
-            <h2>Choose a new password</h2>
-            <p class="auth-form-subtitle">At least 8 characters. You'll sign in with it next.</p>
+            <h2>New password</h2>
 
             <div class="auth-field">
               <label for="resetPassword">New password</label>
@@ -197,7 +178,6 @@
           <div class="auth-demo">
             <div class="auth-demo-divider" role="separator"><span>or</span></div>
             <button type="button" class="auth-demo-btn" id="tryDemoBtn">Try the demo</button>
-            <p class="auth-demo-hint">Explore the full dashboard with sample devices. No account needed.</p>
             <p class="auth-demo-note" id="authBackendNote" hidden></p>
           </div>
 
@@ -305,16 +285,6 @@
       </div>
 
       <div class="header-actions">
-        <button class="btn-add-device" aria-label="Add device" onclick="alert('Add device coming soon!')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          <span>Add Device</span>
-        </button>
-
-        <button class="icon-btn" id="notificationBtn" aria-label="Notifications">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          <span class="notification-badge"></span>
-        </button>
-
         <button class="icon-btn" id="themeToggle" data-theme-toggle aria-label="Switch to light mode" onclick="toggleTheme()">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
         </button>
@@ -331,30 +301,7 @@
 
       <!-- DASHBOARD VIEW -->
       <section class="view active" id="view-dashboard">
-        <div class="welcome-banner">
-          <div class="welcome-text">
-            <h1>Good afternoon, <span>Jonah</span></h1>
-            <div class="welcome-meta">
-              <span class="meta-item" id="welcomeTemp">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>
-                <span id="welcomeTempText">72°F inside</span>
-              </span>
-              <span class="meta-item" id="lightsOnMeta">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>
-                <span id="lightsOnCount">3</span> lights on
-              </span>
-              <span class="meta-item" id="welcomeLocks">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                <span id="welcomeLocksText">All doors locked</span>
-              </span>
-            </div>
-          </div>
-        </div>
-
         <!-- KPI Cards -->
-        <div class="section-header">
-          <h2 class="section-title">Quick Stats</h2>
-        </div>
         <div class="kpi-grid">
           <div class="kpi-card">
             <div class="kpi-label">Active Devices</div>
@@ -367,7 +314,7 @@
           </div>
           <div class="kpi-card">
             <div class="kpi-label">Energy Usage</div>
-            <div class="sample-data-tag" id="energyKpiTag" hidden>Coming soon: sample data</div>
+            <div class="sample-data-tag" id="energyKpiTag" hidden>Sample data</div>
             <div class="kpi-value">2.4 <span style="font-size: var(--text-sm); font-weight: 400;">kWh</span></div>
             <div class="kpi-meta kpi-trend-down">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/></svg>
@@ -375,12 +322,12 @@
             </div>
             <canvas class="kpi-sparkline" id="sparklineEnergy"></canvas>
           </div>
-          <div class="kpi-card" id="kpiTempCard">
+          <div class="kpi-card" id="kpiTempCard" hidden>
             <div class="kpi-label">Temperature</div>
             <div class="kpi-value">72°<span style="font-size: var(--text-sm); font-weight: 400;">F</span></div>
             <div class="kpi-meta">Target: 72°F</div>
           </div>
-          <div class="kpi-card" id="kpiHumidityCard">
+          <div class="kpi-card" id="kpiHumidityCard" hidden>
             <div class="kpi-label">Humidity</div>
             <div class="kpi-value">45<span style="font-size: var(--text-sm); font-weight: 400;">%</span></div>
             <div class="kpi-meta kpi-trend-up">Optimal range</div>
@@ -405,7 +352,7 @@
             <h2 class="section-title">Rooms</h2>
             <a class="section-link" href="#rooms">View all</a>
           </div>
-          <div class="rooms-scroll" id="roomsScroll">
+          <div class="rooms-scroll" id="roomsScroll" aria-busy="true">
             <!-- Populated by JS -->
           </div>
         </div>
@@ -426,7 +373,7 @@
           <h2 class="section-title">All Rooms</h2>
         </div>
         <div id="roomsEmpty"></div>
-        <div class="rooms-view-grid" id="roomsViewGrid">
+        <div class="rooms-view-grid" id="roomsViewGrid" aria-busy="true">
           <!-- Populated by JS -->
         </div>
       </section>
@@ -444,7 +391,7 @@
           <!-- Populated by JS -->
         </div>
         <div id="devicesEmpty"></div>
-        <div class="device-grid" id="allDevicesGrid">
+        <div class="device-grid" id="allDevicesGrid" aria-busy="true">
           <!-- Populated by JS -->
         </div>
       </section>
@@ -452,7 +399,7 @@
       <!-- SCENES VIEW -->
       <section class="view" id="view-scenes">
         <div class="section-header" style="margin-top:0;">
-          <h2 class="section-title">Manage Scenes</h2>
+          <h2 class="section-title">Scenes</h2>
         </div>
         <div class="scenes-view-grid" id="scenesViewGrid">
           <!-- Populated by JS -->
@@ -467,7 +414,7 @@
         </div>
         <p class="home-inline-note" id="automationLocationNote" hidden></p>
         <div id="automationEditor" hidden></div>
-        <div class="automation-list" id="automationList">
+        <div class="automation-list" id="automationList" aria-busy="true">
           <!-- Populated by JS -->
         </div>
       </section>
@@ -475,9 +422,9 @@
       <!-- ENERGY VIEW -->
       <section class="view" id="view-energy">
         <div class="section-header" style="margin-top:0;">
-          <h2 class="section-title">Energy Monitor</h2>
+          <h2 class="section-title">Energy</h2>
         </div>
-        <p class="sample-data-banner" id="energySampleNote" hidden>Coming soon: sample data</p>
+        <p class="sample-data-banner" id="energySampleNote" hidden>Sample data</p>
         <div class="energy-cost-banner">
           <div class="cost-stat">
             <div class="cost-label">Today</div>
@@ -495,7 +442,6 @@
           </div>
         </div>
         <div class="energy-chart-container">
-          <span class="sample-data-badge" id="energyChartBadge" hidden>Coming soon: sample data</span>
           <div class="energy-chart-header">
             <h3 style="font-family: var(--font-display); font-weight: 600;">Usage Overview</h3>
             <div class="chart-tabs">
@@ -524,7 +470,6 @@
         <div class="admin-stack" id="adminRoot">
           <div class="settings-card">
             <h3>Invite someone</h3>
-            <p class="settings-card-desc">Create a one-time code. The link opens sign-up with the code filled in.</p>
             <form id="adminInviteForm" class="admin-invite-form" autocomplete="off">
               <label class="admin-field" for="inviteExpires">Expires in days <span class="admin-optional">optional</span></label>
               <div class="admin-invite-row">
@@ -541,13 +486,12 @@
               <h3>Invites</h3>
               <button type="button" class="btn-sync-all" id="refreshAdminBtn">Refresh</button>
             </div>
-            <div id="adminInvites" class="admin-list" aria-live="polite"></div>
+            <div id="adminInvites" class="admin-list" aria-live="polite" aria-busy="true"></div>
           </div>
 
           <div class="settings-card">
             <h3>People</h3>
-            <p class="settings-card-desc">Names and emails only. Provider keys stay on the server.</p>
-            <div id="adminUsers" class="admin-list" aria-live="polite"></div>
+            <div id="adminUsers" class="admin-list" aria-live="polite" aria-busy="true"></div>
           </div>
         </div>
       </section>
@@ -568,8 +512,7 @@
                 Sync All
               </button>
             </div>
-            <p class="settings-card-desc" id="smartIntegrationsDesc">Connect your smart home devices from trusted manufacturers. API keys are encrypted and stored securely on the server — never in your browser.</p>
-            <p class="guest-integration-note" id="guestIntegrationNote" hidden>Govee, LIFX, and Home Assistant need a real account and the TwiLight API. In this demo you can still control the sample devices, scenes, automations, and energy charts on this page.</p>
+            <p class="guest-integration-note" id="guestIntegrationNote" hidden>Govee, LIFX, and Home Assistant need a signed-in account.</p>
             <div id="smartProvidersGrid" class="smart-providers-grid">
               <!-- Populated by JS -->
             </div>
@@ -581,12 +524,12 @@
               <button class="smart-connect-close" id="smartConnectClose" type="button" aria-label="Close">&times;</button>
               <div class="smart-connect-icon" id="modalProviderIcon"></div>
               <h3 id="modalProviderTitle">Connect Provider</h3>
-              <p id="modalProviderHint" class="smart-connect-hint"></p>
+              <div id="modalProviderHint" class="smart-connect-hint" hidden></div>
               <form id="smartConnectForm" autocomplete="off">
                 <div class="auth-field">
                   <label for="smartApiKeyInput" id="modalKeyLabel">API Key</label>
                   <div class="password-wrapper">
-                    <input type="password" id="smartApiKeyInput" placeholder="Paste your API key here" required autocomplete="off" minlength="10">
+                    <input type="password" id="smartApiKeyInput" placeholder="API key" required autocomplete="off" minlength="10">
                     <button type="button" class="password-toggle" aria-label="Show API key" tabindex="-1">
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                     </button>
@@ -601,10 +544,6 @@
                   </button>
                 </div>
               </form>
-              <div class="smart-connect-security">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                Your key is encrypted at rest and never exposed to your browser after submission.
-              </div>
             </div>
           </div>
 
@@ -613,13 +552,11 @@
             <div class="setting-row">
               <div>
                 <div class="setting-label">Home Name</div>
-                <div class="setting-desc">Display name for your home</div>
               </div>
               <input class="setting-input" type="text" value="Jonah's Home" aria-label="Home name">
             </div>
             <form id="locationForm" class="location-form" autocomplete="off">
               <div class="setting-label">Location</div>
-              <p class="setting-desc location-form-desc">Latitude, longitude, and an IANA time zone. Sunrise and sunset use the coordinates. Clock times follow the time zone, including daylight saving.</p>
               <div class="location-fields">
                 <label class="admin-field" for="locationLat">Latitude</label>
                 <input class="setting-input" id="locationLat" name="latitude" type="number" inputmode="decimal" step="any" min="-90" max="90" placeholder="30.2672" aria-describedby="locationError">
@@ -653,59 +590,9 @@
             </div>
           </div>
 
-          <div class="settings-card">
-            <h3>Notifications</h3>
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Device Alerts</div>
-                <div class="setting-desc">Notify when devices go offline</div>
-              </div>
-              <div class="toggle-switch on" data-setting="deviceAlerts" onclick="this.classList.toggle('on')" role="switch" aria-checked="true" tabindex="0"></div>
-            </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Energy Reports</div>
-                <div class="setting-desc">Weekly energy usage summary</div>
-              </div>
-              <div class="toggle-switch on" data-setting="energyReports" onclick="this.classList.toggle('on')" role="switch" aria-checked="true" tabindex="0"></div>
-            </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Security Alerts</div>
-                <div class="setting-desc">Door locks and motion sensors</div>
-              </div>
-              <div class="toggle-switch on" data-setting="securityAlerts" onclick="this.classList.toggle('on')" role="switch" aria-checked="true" tabindex="0"></div>
-            </div>
-          </div>
-
-          <div class="settings-card">
-            <h3>Connected Hubs</h3>
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">TwiLight Hub Pro</div>
-                <div class="setting-desc">Firmware v3.2.1 · Connected</div>
-              </div>
-              <span class="setting-value" style="color: var(--color-success);">● Online</span>
-            </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Zigbee Bridge</div>
-                <div class="setting-desc">12 devices paired</div>
-              </div>
-              <span class="setting-value" style="color: var(--color-success);">● Online</span>
-            </div>
-            <div class="setting-row">
-              <div>
-                <div class="setting-label">Z-Wave Controller</div>
-                <div class="setting-desc">6 devices paired</div>
-              </div>
-              <span class="setting-value" style="color: var(--color-success);">● Online</span>
-            </div>
-          </div>
-
           <div class="settings-card settings-danger" id="deleteAccountCard" hidden>
             <h3>Delete account</h3>
-            <p class="settings-card-desc">This removes your TwiLight account, devices, and connected provider keys. It cannot be undone.</p>
+            <p class="settings-card-desc">This cannot be undone.</p>
             <form id="deleteAccountForm" autocomplete="off">
               <div class="auth-field">
                 <label for="deleteAccountPassword">Password</label>
