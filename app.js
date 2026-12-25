@@ -692,10 +692,17 @@
       homeLoadError = '';
       state.devices = [];
       state.rooms = [];
+      state.scenes = [];
       state.automations = [];
       automationsLoaded = false;
+      scenesLoaded = false;
+      scenesLoadError = '';
       homeLocation = null;
       automationDraft = null;
+      sceneDraft = null;
+      pendingConfirm = null;
+      sceneActivateStatus = {};
+      state.activeRoomFilter = 'all';
     }
     updateUserDisplay();
     setSessionChrome();
@@ -711,6 +718,7 @@
     theme: 'dark',
     searchQuery: '',
     activeFilter: 'all',
+    activeRoomFilter: 'all',
     energyPeriod: 'daily',
     devices: [
       { id: 1, name: 'Main Light', room: 'Living Room', type: 'light', on: true, brightness: 80, colorTemp: 65, favorite: true },
@@ -1246,7 +1254,10 @@
       case 'dashboard': renderDashboard(); break;
       case 'rooms': renderRoomsView(); break;
       case 'devices': renderDevicesView(); break;
-      case 'scenes': renderScenesView(); break;
+      case 'scenes':
+        if (!guestMode && !scenesLoaded) loadScenes();
+        else renderScenesView();
+        break;
       case 'automations':
         if (!guestMode && !automationsLoaded) loadAutomations();
         else renderAutomationsView();
@@ -2336,41 +2347,160 @@
       const devicesInRoom = state.devices.filter(d => d.room === room.name);
       const activeCount = devicesInRoom.filter(d => d.on).length;
       return `
-        <div class="room-card" onclick="window.location.hash='#rooms'" tabindex="0" role="button" aria-label="${escapeHtml(room.name)}: ${devicesInRoom.length} devices, ${activeCount} active">
+        <div class="room-card" data-room-filter="${escapeHtml(room.name)}" tabindex="0" role="button" aria-label="${escapeHtml(room.name)}: ${devicesInRoom.length} devices, ${activeCount} active">
           <div class="room-card-icon">${getRoomIcon(room.icon)}</div>
           <div class="room-card-name">${escapeHtml(room.name)}</div>
           <div class="room-card-meta">${devicesInRoom.length} devices · <span class="active-count">${activeCount} active</span></div>
         </div>`;
     }).join('');
+    bindRoomFilterCards(container);
   }
 
-  // =============================================
-  // RENDER: SCENES GRID (dashboard)
-  // =============================================
-  function renderScenesGrid() {
-    const container = document.getElementById('scenesGrid');
-    if (!container) return;
-    container.innerHTML = state.scenes.map(scene => `
-      <div class="scene-card" data-scene="${scene.id}" tabindex="0" role="button" aria-label="Activate ${scene.name}">
-        <div class="scene-icon">${scene.emoji}</div>
-        <div class="scene-name">${scene.name}</div>
-        <div class="scene-desc">${scene.desc}</div>
-      </div>`
-    ).join('');
+  function openRoomDevices(roomName) {
+    state.activeRoomFilter = roomName || 'all';
+    if (window.location.hash !== '#devices') window.location.hash = '#devices';
+    else renderDevicesView();
+  }
 
-    container.querySelectorAll('.scene-card').forEach(card => {
-      card.addEventListener('click', () => activateScene(parseInt(card.dataset.scene)));
+  function bindRoomFilterCards(root) {
+    if (!root) return;
+    root.querySelectorAll('[data-room-filter]').forEach(card => {
+      const go = (e) => {
+        if (e) e.stopPropagation();
+        openRoomDevices(card.getAttribute('data-room-filter'));
+      };
+      card.addEventListener('click', go);
       card.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          activateScene(parseInt(card.dataset.scene));
+          go(e);
         }
       });
     });
   }
 
-  function activateScene(sceneId) {
-    const scene = state.scenes.find(s => s.id === sceneId);
+  // =============================================
+  // RENDER: SCENES GRID (dashboard)
+  // =============================================
+  function sceneIconLabel(scene) {
+    return scene.icon || scene.emoji || '★';
+  }
+
+  function sceneActionCount(scene) {
+    if (scene.action_count != null) return Number(scene.action_count) || 0;
+    return (scene.actions || []).length;
+  }
+
+  function sceneMeta(scene) {
+    if (guestMode && scene.desc) return scene.desc;
+    const count = sceneActionCount(scene);
+    return count === 1 ? '1 action' : count + ' actions';
+  }
+
+  function scenesAreLoading() {
+    return !guestMode && !scenesLoaded;
+  }
+
+  function skeletonSceneCards(count) {
+    return Array(count).fill(0).map(() => `
+      <div class="scene-card skeleton-card" aria-hidden="true">
+        <div class="scene-icon skeleton"></div>
+        <div class="skeleton skeleton-text" style="width:70%;margin-left:auto;margin-right:auto;"></div>
+        <div class="skeleton skeleton-text" style="width:50%;margin-left:auto;margin-right:auto;"></div>
+      </div>`).join('');
+  }
+
+  function skeletonSceneDetailCards(count) {
+    return Array(count).fill(0).map(() => `
+      <div class="scene-detail-card skeleton-card" aria-hidden="true">
+        <div class="scene-detail-header">
+          <div class="scene-icon skeleton"></div>
+          <div class="skeleton skeleton-text" style="width:50%;"></div>
+        </div>
+        <div class="skeleton skeleton-text" style="width:40%;"></div>
+        <div class="skeleton skeleton-row"></div>
+        <div class="skeleton skeleton-row"></div>
+      </div>`).join('');
+  }
+
+  function emptyScenesHtml() {
+    if (scenesLoadError) {
+      return `
+        <div class="home-empty">
+          <h3>Couldn't load scenes</h3>
+          <p>${escapeHtml(scenesLoadError)}</p>
+        </div>`;
+    }
+    return `
+      <div class="home-empty">
+        <h3>No scenes yet</h3>
+        <button type="button" class="auth-submit-btn home-empty-action" data-new-scene>New scene</button>
+      </div>`;
+  }
+
+  function bindNewSceneButtons(root) {
+    if (!root) return;
+    root.querySelectorAll('[data-new-scene]').forEach(btn => {
+      btn.addEventListener('click', () => openNewSceneEditor());
+    });
+  }
+
+  function renderScenesGrid() {
+    const container = document.getElementById('scenesGrid');
+    const empty = document.getElementById('dashboardScenesEmpty');
+    if (!container) return;
+    if (scenesAreLoading()) {
+      if (empty) empty.innerHTML = '';
+      container.innerHTML = skeletonSceneCards(4);
+      container.setAttribute('aria-busy', 'true');
+      return;
+    }
+    container.removeAttribute('aria-busy');
+    if (!state.scenes.length) {
+      container.innerHTML = '';
+      if (empty) {
+        empty.innerHTML = emptyScenesHtml();
+        bindNewSceneButtons(empty);
+      }
+      return;
+    }
+    if (empty) empty.innerHTML = '';
+    container.innerHTML = state.scenes.map(scene => {
+      const status = sceneActivateStatus[String(scene.id)];
+      const statusHtml = status && status.kind !== 'ok'
+        ? `<div class="scene-status ${escapeHtml(status.kind)}">${escapeHtml(status.text)}</div>`
+        : '';
+      return `
+      <div class="scene-card" data-scene="${escapeHtml(scene.id)}" tabindex="0" role="button" aria-label="Activate ${escapeHtml(scene.name)}">
+        <div class="scene-icon">${escapeHtml(sceneIconLabel(scene))}</div>
+        <div class="scene-name">${escapeHtml(scene.name)}</div>
+        <div class="scene-desc">${escapeHtml(sceneMeta(scene))}</div>
+        ${statusHtml}
+      </div>`;
+    }).join('');
+
+    container.querySelectorAll('.scene-card').forEach(card => {
+      card.addEventListener('click', () => activateScene(card.dataset.scene));
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          activateScene(card.dataset.scene);
+        }
+      });
+    });
+  }
+
+  function sceneActivateMessage(result) {
+    const status = result && result.status;
+    const succeeded = result && result.succeeded != null ? result.succeeded : 0;
+    const failed = result && result.failed != null ? result.failed : 0;
+    if (status === 'ok') return { kind: 'ok', text: 'Scene activated' };
+    if (status === 'partial') return { kind: 'partial', text: 'Partial · ' + succeeded + ' succeeded, ' + failed + ' failed' };
+    return { kind: 'error', text: 'Scene failed' };
+  }
+
+  async function activateScene(sceneId) {
+    const scene = state.scenes.find(s => String(s.id) === String(sceneId));
     if (!scene) return;
 
     document.querySelectorAll(`.scene-card[data-scene="${sceneId}"], .scene-detail-card[data-scene="${sceneId}"]`).forEach(card => {
@@ -2378,19 +2508,62 @@
       setTimeout(() => card.classList.remove('activating'), 800);
     });
 
-    if (!guestMode) {
-      showToast('Scenes are still a sample. Your devices were not changed.', 'info');
+    if (guestMode) {
+      (scene.actions || []).forEach(action => {
+        if (action.deviceId != null) {
+          const device = findDeviceByKey('local:' + action.deviceId);
+          if (device && action.set) Object.assign(device, action.set);
+          return;
+        }
+        applyDemoSceneCommand(action);
+      });
+      showToast(scene.name + ' activated', 'success');
+      setTimeout(() => refreshAllViews(), 300);
       return;
     }
 
-    // Apply scene actions to the in-memory sample home only.
-    scene.actions.forEach(action => {
-      const device = findDeviceByKey('local:' + action.deviceId);
-      if (device) Object.assign(device, action.set);
-    });
+    const result = await apiRequest('/scenes/' + encodeURIComponent(sceneId) + '/activate', { method: 'POST' });
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      const message = routeMissingMessage(result, "Scenes aren't available on the server yet.");
+      sceneActivateStatus[String(sceneId)] = { kind: 'error', text: message };
+      showToast(message, result.status === 404 ? 'info' : 'error');
+      renderScenesGrid();
+      if (state.currentView === 'scenes') renderScenesView();
+      return;
+    }
+    const payload = result.data || {};
+    const feedback = sceneActivateMessage(payload);
+    sceneActivateStatus[String(sceneId)] = feedback;
+    if (feedback.kind === 'ok') showToast(scene.name + ' activated', 'success');
+    else if (feedback.kind === 'partial') showToast(feedback.text, 'info');
+    else showToast(feedback.text, 'error');
+    await loadHomeDevices();
+    renderScenesGrid();
+    if (state.currentView === 'scenes') renderScenesView();
+  }
 
-    // Refresh
-    setTimeout(() => refreshAllViews(), 300);
+  function applyDemoSceneCommand(action) {
+    const key = action.smart_device_id != null
+      ? 'smart:' + action.smart_device_id
+      : (action.device_id != null ? 'local:' + action.device_id : action.device_key);
+    const device = findDeviceByKey(key);
+    if (!device) return;
+    if (action.command === 'on') device.on = true;
+    else if (action.command === 'off') device.on = false;
+    else if (action.command === 'toggle') device.on = !device.on;
+    else if (action.command === 'brightness') {
+      device.on = true;
+      device.brightness = Number(action.value);
+    } else if (action.command === 'color_temp') {
+      device.colorTemp = Number(action.value);
+    } else if (action.command === 'color') {
+      device.color = { hex: String(action.value || '') };
+    }
   }
 
   // =============================================
@@ -2420,8 +2593,8 @@
       const devicesInRoom = state.devices.filter(d => d.room === room.name);
       const activeCount = devicesInRoom.filter(d => d.on).length;
       return `
-        <div class="room-detail-card">
-          <div class="room-detail-header">
+        <div class="room-detail-card" data-room-card="${escapeHtml(room.name)}">
+          <div class="room-detail-header" data-room-filter="${escapeHtml(room.name)}" tabindex="0" role="button" aria-label="Show ${escapeHtml(room.name)} devices">
             <div class="room-detail-icon">${getRoomIcon(room.icon)}</div>
             <div>
               <div class="room-detail-name">${escapeHtml(room.name)}</div>
@@ -2445,8 +2618,18 @@
         </div>`;
     }).join('');
     container.querySelectorAll('.room-device-item[data-device-key]').forEach(item => {
-      item.addEventListener('click', () => openDeviceDetail(item.dataset.deviceKey));
+      item.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openDeviceDetail(item.dataset.deviceKey);
+      });
     });
+    container.querySelectorAll('.room-detail-card[data-room-card]').forEach(card => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.room-device-item')) return;
+        openRoomDevices(card.getAttribute('data-room-card'));
+      });
+    });
+    bindRoomFilterCards(container);
   }
 
   // =============================================
@@ -2455,10 +2638,12 @@
   function renderDevicesView() {
     const empty = document.getElementById('devicesEmpty');
     const filters = document.getElementById('filterBar');
+    const roomFilters = document.getElementById('roomFilterBar');
     const grid = document.getElementById('allDevicesGrid');
     if (!guestMode && !homeReady) {
       if (empty) empty.innerHTML = '';
       if (filters) filters.hidden = true;
+      if (roomFilters) roomFilters.hidden = true;
       if (grid) {
         grid.innerHTML = skeletonDeviceCards(6);
         grid.setAttribute('aria-busy', 'true');
@@ -2468,6 +2653,7 @@
     if (grid) grid.removeAttribute('aria-busy');
     if (homeIsEmpty()) {
       if (filters) filters.hidden = true;
+      if (roomFilters) roomFilters.hidden = true;
       if (grid) grid.innerHTML = '';
       if (empty) {
         empty.innerHTML = emptyHomeHtml();
@@ -2477,7 +2663,9 @@
     }
     if (empty) empty.innerHTML = '';
     if (filters) filters.hidden = false;
+    if (roomFilters) roomFilters.hidden = false;
     renderFilterBar();
+    renderRoomFilterBar();
     renderAllDevices();
   }
 
@@ -2512,6 +2700,39 @@
     });
   }
 
+  function renderRoomFilterBar() {
+    const container = document.getElementById('roomFilterBar');
+    if (!container) return;
+    const rooms = ['all'].concat(state.rooms.map(r => r.name));
+    if (state.activeRoomFilter !== 'all' && rooms.indexOf(state.activeRoomFilter) === -1) {
+      state.activeRoomFilter = 'all';
+    }
+    container.innerHTML = rooms.map(name => {
+      const active = state.activeRoomFilter === name;
+      if (name !== 'all' && active) {
+        return `<span class="room-filter-chip">
+          ${escapeHtml(name)}
+          <button type="button" class="room-filter-clear" data-clear-room-filter aria-label="Clear room filter">×</button>
+        </span>`;
+      }
+      const label = name === 'all' ? 'All rooms' : name;
+      return `<button type="button" class="filter-btn${active ? ' active' : ''}" data-room-pill="${escapeHtml(name)}">${escapeHtml(label)}</button>`;
+    }).join('');
+    container.querySelectorAll('[data-room-pill]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.activeRoomFilter = btn.getAttribute('data-room-pill') || 'all';
+        renderDevicesView();
+      });
+    });
+    const clear = container.querySelector('[data-clear-room-filter]');
+    if (clear) {
+      clear.addEventListener('click', () => {
+        state.activeRoomFilter = 'all';
+        renderDevicesView();
+      });
+    }
+  }
+
   function renderAllDevices() {
     const container = document.getElementById('allDevicesGrid');
     if (!container) return;
@@ -2519,6 +2740,9 @@
     let filtered = state.devices;
     if (state.activeFilter !== 'all') {
       filtered = filtered.filter(d => d.type === state.activeFilter);
+    }
+    if (state.activeRoomFilter !== 'all') {
+      filtered = filtered.filter(d => d.room === state.activeRoomFilter);
     }
     if (state.searchQuery) {
       const q = state.searchQuery.toLowerCase();
@@ -2534,44 +2758,528 @@
   // =============================================
   // RENDER: SCENES VIEW
   // =============================================
-  function renderScenesView() {
-    const container = document.getElementById('scenesViewGrid');
-    if (!container) return;
-    container.innerHTML = state.scenes.map(scene => {
-      const deviceNames = guestMode ? scene.actions.map(a => {
-        const dev = findDeviceByKey('local:' + a.deviceId);
-        return dev ? `${dev.name}: ${Object.entries(a.set).map(([k,v]) => `${k}=${v}`).join(', ')}` : '';
-      }).filter(Boolean) : [];
+  function describeSceneAction(action) {
+    if (guestMode && action.deviceId != null) {
+      const dev = findDeviceByKey('local:' + action.deviceId);
+      if (!dev) return '';
+      const set = action.set || {};
+      const bits = [];
+      if (set.on === true) bits.push('on');
+      if (set.on === false) bits.push('off');
+      if (set.brightness != null) bits.push('brightness ' + set.brightness + '%');
+      if (set.locked === true) bits.push('lock');
+      if (set.speed) bits.push(String(set.speed).toLowerCase());
+      return bits.length ? dev.name + ' · ' + bits.join(', ') : dev.name;
+    }
+    const key = action.smart_device_id != null ? 'smart:' + action.smart_device_id : 'local:' + action.device_id;
+    const device = findDeviceByKey(key);
+    const name = action.device_name || (device ? device.name : 'Device');
+    let command = action.command || '';
+    if (action.value != null && action.value !== '') {
+      if (command === 'brightness') command += ' ' + action.value + '%';
+      else if (command === 'color_temp') command += ' ' + action.value + 'K';
+      else if (command === 'color') command += ' ' + action.value;
+    }
+    return name + ' · ' + command;
+  }
 
+  function renderScenesView() {
+    renderSceneEditor();
+    const container = document.getElementById('scenesViewGrid');
+    const empty = document.getElementById('scenesEmpty');
+    if (!container) return;
+    if (scenesAreLoading()) {
+      if (empty) empty.innerHTML = '';
+      container.innerHTML = skeletonSceneDetailCards(4);
+      container.setAttribute('aria-busy', 'true');
+      return;
+    }
+    container.removeAttribute('aria-busy');
+    if (!state.scenes.length) {
+      container.innerHTML = '';
+      if (empty) {
+        empty.innerHTML = emptyScenesHtml();
+        bindNewSceneButtons(empty);
+      }
+      return;
+    }
+    if (empty) empty.innerHTML = '';
+    container.innerHTML = state.scenes.map(scene => {
+      const lines = (scene.actions || []).map(describeSceneAction).filter(Boolean);
+      const status = sceneActivateStatus[String(scene.id)];
+      const statusHtml = status && status.kind !== 'ok'
+        ? `<div class="scene-status ${escapeHtml(status.kind)}">${escapeHtml(status.text)}</div>`
+        : '';
+      const confirming = isPendingConfirm('scene', scene.id);
+      const deleteControls = confirming
+        ? inlineConfirmHtml('scene', scene.id)
+        : `<button type="button" class="btn-danger-quiet" data-delete-scene="${escapeHtml(scene.id)}">Delete</button>`;
       return `
-        <div class="scene-detail-card" data-scene="${scene.id}" tabindex="0" role="button" aria-label="Activate ${escapeHtml(scene.name)}">
+        <div class="scene-detail-card" data-scene="${escapeHtml(scene.id)}" tabindex="0" role="button" aria-label="Activate ${escapeHtml(scene.name)}">
           <div class="scene-detail-header">
-            <span class="scene-detail-emoji">${scene.emoji}</span>
-            <span class="scene-detail-name">${scene.name}</span>
+            <span class="scene-detail-emoji">${escapeHtml(sceneIconLabel(scene))}</span>
+            <span class="scene-detail-name">${escapeHtml(scene.name)}</span>
           </div>
-          <div class="scene-detail-desc">${scene.desc}</div>
+          <div class="scene-detail-desc">${escapeHtml(sceneMeta(scene))}</div>
           <div class="scene-devices-list">
-            ${deviceNames.map(n => `<div class="scene-device-item">· ${escapeHtml(n)}</div>`).join('')}
+            ${lines.map(n => `<div class="scene-device-item">· ${escapeHtml(n)}</div>`).join('')}
           </div>
-          <button class="scene-activate-btn" data-scene="${scene.id}">Activate</button>
+          ${statusHtml}
+          <div class="scene-detail-actions">
+            <button type="button" class="scene-activate-btn" data-scene="${escapeHtml(scene.id)}">Activate</button>
+            <button type="button" class="btn-sync-all" data-edit-scene="${escapeHtml(scene.id)}">Edit</button>
+            ${deleteControls}
+          </div>
         </div>`;
     }).join('');
 
     container.querySelectorAll('.scene-detail-card[data-scene]').forEach(card => {
-      card.addEventListener('click', () => activateScene(parseInt(card.dataset.scene, 10)));
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('button, .inline-confirm')) return;
+        activateScene(card.dataset.scene);
+      });
       card.addEventListener('keydown', (e) => {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         if (e.target !== card) return;
         e.preventDefault();
-        activateScene(parseInt(card.dataset.scene, 10));
+        activateScene(card.dataset.scene);
       });
     });
     container.querySelectorAll('.scene-activate-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        activateScene(parseInt(btn.dataset.scene, 10));
+        activateScene(btn.dataset.scene);
       });
     });
+    container.querySelectorAll('[data-edit-scene]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openSceneEditor(btn.getAttribute('data-edit-scene'));
+      });
+    });
+    container.querySelectorAll('[data-delete-scene]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        requestInlineConfirm('scene', btn.getAttribute('data-delete-scene'));
+      });
+    });
+    bindInlineConfirms(container, (kind, id) => {
+      if (kind === 'scene') deleteScene(id);
+    });
+  }
+
+  function sceneDevices() {
+    return state.devices.filter(device => !isSensorDevice(device));
+  }
+
+  function sceneCommandsForDevice(device) {
+    const commands = commandsForDevice(device).slice();
+    if (device && showsColorControl(device) && commands.indexOf('color') === -1) commands.push('color');
+    if (guestMode && device && device.type === 'light' && commands.indexOf('color') === -1) commands.push('color');
+    return commands.length ? commands : ['on', 'off'];
+  }
+
+  function sceneCommandLabel(command) {
+    if (command === 'on') return 'On';
+    if (command === 'off') return 'Off';
+    if (command === 'brightness') return 'Brightness';
+    if (command === 'color') return 'Color';
+    if (command === 'color_temp') return 'Color temp';
+    if (command === 'toggle') return 'Toggle';
+    return command;
+  }
+
+  function blankScene() {
+    return {
+      id: null,
+      name: '',
+      icon: '',
+      actions: [{ device_key: '', command: 'on', value: '' }],
+    };
+  }
+
+  function draftFromScene(scene) {
+    return {
+      id: scene.id,
+      name: scene.name || '',
+      icon: scene.icon || scene.emoji || '',
+      actions: (scene.actions || []).map(action => {
+        if (action.deviceId != null) {
+          const set = action.set || {};
+          let command = 'on';
+          let value = '';
+          if (set.on === false) command = 'off';
+          else if (set.brightness != null) {
+            command = 'brightness';
+            value = String(set.brightness);
+          } else if (set.locked === true) command = 'on';
+          return { device_key: 'local:' + action.deviceId, command: command, value: value };
+        }
+        return {
+          device_key: action.smart_device_id != null ? 'smart:' + action.smart_device_id : 'local:' + action.device_id,
+          command: action.command || 'on',
+          value: action.value == null ? '' : String(action.value),
+        };
+      }),
+    };
+  }
+
+  function readSceneDraft(form) {
+    const name = form.querySelector('[data-field="name"]').value;
+    const icon = form.querySelector('[data-field="icon"]').value;
+    const actions = [];
+    form.querySelectorAll('[data-action-row]').forEach(row => {
+      actions.push({
+        device_key: row.querySelector('[data-field="device"]').value,
+        command: row.querySelector('[data-field="command"]').value,
+        value: row.querySelector('[data-field="value"]').value,
+      });
+    });
+    return { id: sceneDraft ? sceneDraft.id : null, name: name, icon: icon, actions: actions };
+  }
+
+  function sceneRequestBody(draft) {
+    const actions = draft.actions.map(action => {
+      const device = findDeviceByKey(action.device_key);
+      const body = { command: action.command };
+      if (device && device.source === 'smart') body.smart_device_id = device.id;
+      else if (device) body.device_id = device.id;
+      else if (String(action.device_key).indexOf('smart:') === 0) body.smart_device_id = Number(action.device_key.slice(6));
+      else body.device_id = Number(String(action.device_key).replace('local:', ''));
+      if (action.command === 'brightness' || action.command === 'color_temp') body.value = Number(action.value);
+      if (action.command === 'color') body.value = String(action.value || '').trim();
+      return body;
+    });
+    const body = { name: String(draft.name || '').trim(), actions: actions };
+    const icon = String(draft.icon || '').trim();
+    if (icon) body.icon = icon;
+    return body;
+  }
+
+  function validateSceneDraft(draft) {
+    if (!String(draft.name || '').trim()) return 'Name is required';
+    if (String(draft.name).trim().length > 100) return 'Name too long (max 100 chars)';
+    if (!draft.actions.length) return 'At least one action is required';
+    if (draft.actions.length > 20) return 'Too many actions (max 20)';
+    for (let i = 0; i < draft.actions.length; i++) {
+      const action = draft.actions[i];
+      const device = findDeviceByKey(action.device_key);
+      if (!action.device_key || !device) return 'Action ' + (i + 1) + ': pick a device';
+      if (isSensorDevice(device)) return 'Action ' + (i + 1) + ': a sensor cannot be an action target';
+      const commands = sceneCommandsForDevice(device);
+      if (commands.indexOf(action.command) === -1) return 'Action ' + (i + 1) + ': that command is not available';
+      if (action.command === 'brightness') {
+        if (!/^-?\d+$/.test(String(action.value).trim())) return 'Action ' + (i + 1) + ': brightness needs a whole number';
+        const value = Number(action.value);
+        if (value < 1 || value > 100) return 'Action ' + (i + 1) + ': brightness must be from 1 to 100';
+      }
+      if (action.command === 'color_temp') {
+        if (!/^-?\d+$/.test(String(action.value).trim())) return 'Action ' + (i + 1) + ': color temp needs a whole number';
+        const value = Number(action.value);
+        const range = colorTempRange(device) || { min: 2000, max: 6500 };
+        if (value < range.min || value > range.max) {
+          return 'Action ' + (i + 1) + ': color temp must be from ' + range.min + ' to ' + range.max;
+        }
+      }
+      if (action.command === 'color' && !/^#[0-9a-fA-F]{6}$/.test(String(action.value || '').trim())) {
+        return 'Action ' + (i + 1) + ': color must be #RRGGBB';
+      }
+    }
+    return '';
+  }
+
+  function showSceneError(message) {
+    const el = document.getElementById('sceneFormError');
+    if (!el) return;
+    if (!message) {
+      el.textContent = '';
+      el.classList.remove('visible');
+      return;
+    }
+    el.textContent = message;
+    el.classList.add('visible');
+  }
+
+  function sceneValueControl(action, device, selected, index) {
+    if (selected === 'color') {
+      const hex = /^#[0-9a-fA-F]{6}$/.test(action.value) ? action.value : '#ffaa33';
+      return `<input class="setting-input" data-field="value" type="color" value="${escapeHtml(hex)}" aria-label="Color for action ${index + 1}">`;
+    }
+    const needsValue = selected === 'brightness' || selected === 'color_temp';
+    const bounds = selected === 'brightness'
+      ? { min: 1, max: 100 }
+      : (selected === 'color_temp' ? (colorTempRange(device) || { min: 2000, max: 6500 }) : null);
+    const boundAttrs = bounds ? ` min="${bounds.min}" max="${bounds.max}" step="1"` : '';
+    const placeholder = !needsValue
+      ? 'Value'
+      : (selected === 'color_temp' ? bounds.min + '–' + bounds.max + ' K' : '1–100');
+    return `<input class="setting-input" data-field="value" type="number" inputmode="numeric" placeholder="${escapeHtml(placeholder)}" value="${escapeHtml(action.value)}" aria-label="Value for action ${index + 1}"${boundAttrs} ${needsValue ? '' : 'hidden'}>`;
+  }
+
+  function renderSceneEditor() {
+    const el = document.getElementById('sceneEditor');
+    if (!el) return;
+    if (!sceneDraft) {
+      el.hidden = true;
+      el.innerHTML = '';
+      delete el.dataset.key;
+      return;
+    }
+    const key = String(sceneEditorKey);
+    if (el.dataset.key === key && el.childElementCount) {
+      el.hidden = false;
+      return;
+    }
+    const draft = sceneDraft;
+    const deviceOptions = sceneDevices().map(device =>
+      `<option value="${escapeHtml(device.key)}">${escapeHtml(deviceOptionLabel(device))}</option>`
+    ).join('');
+    const actionRows = (draft.actions.length ? draft.actions : [{ device_key: '', command: 'on', value: '' }]).map((action, index) => {
+      const device = findDeviceByKey(action.device_key);
+      const commands = sceneCommandsForDevice(device);
+      const selected = commands.indexOf(action.command) === -1 ? commands[0] : action.command;
+      return `
+        <div class="scene-action-row" data-action-row>
+          <select class="setting-input" data-field="device" aria-label="Device for action ${index + 1}">
+            <option value="">Choose a device</option>
+            ${deviceOptions.replace('value="' + escapeHtml(action.device_key) + '"', 'value="' + escapeHtml(action.device_key) + '" selected')}
+          </select>
+          <select class="setting-input" data-field="command" aria-label="Command for action ${index + 1}">
+            ${commands.map(command => `<option value="${command}"${command === selected ? ' selected' : ''}>${sceneCommandLabel(command)}</option>`).join('')}
+          </select>
+          ${sceneValueControl(action, device, selected, index)}
+          <button type="button" class="btn-danger-quiet" data-remove-action>Remove</button>
+        </div>`;
+    }).join('');
+
+    el.hidden = false;
+    el.dataset.key = key;
+    el.innerHTML = `
+      <form class="scene-editor" id="sceneForm" autocomplete="off">
+        <h3>${draft.id == null ? 'New scene' : 'Edit scene'}</h3>
+        <div class="auth-field">
+          <label for="sceneName">Name</label>
+          <input id="sceneName" data-field="name" type="text" maxlength="100" required value="${escapeHtml(draft.name)}" placeholder="Movie night">
+        </div>
+        <div class="auth-field">
+          <label for="sceneIcon">Icon</label>
+          <input id="sceneIcon" data-field="icon" type="text" maxlength="8" value="${escapeHtml(draft.icon)}" placeholder="Optional">
+        </div>
+        <div class="auth-field">
+          <span class="admin-field">Actions</span>
+          <div id="sceneActionRows">${actionRows}</div>
+          <button type="button" class="btn-sync-all" id="addSceneAction">Add action</button>
+        </div>
+        <div class="auth-error" id="sceneFormError" role="alert"></div>
+        <div class="scene-editor-actions">
+          <button type="submit" class="btn-admin-primary" id="saveSceneBtn">Save</button>
+          <button type="button" class="btn-sync-all" id="cancelSceneBtn">Cancel</button>
+        </div>
+      </form>`;
+    bindSceneEditor(el);
+  }
+
+  function syncSceneValueField(row) {
+    const command = row.querySelector('[data-field="command"]').value;
+    const current = row.querySelector('[data-field="value"]');
+    const device = findDeviceByKey(row.querySelector('[data-field="device"]').value);
+    const index = Array.prototype.indexOf.call(row.parentElement.querySelectorAll('[data-action-row]'), row);
+    const wrap = document.createElement('div');
+    wrap.innerHTML = sceneValueControl({ value: current ? current.value : '' }, device, command, index + 1);
+    const next = wrap.firstElementChild;
+    if (current && next) current.replaceWith(next);
+  }
+
+  function refreshSceneCommands(row) {
+    const key = row.querySelector('[data-field="device"]').value;
+    const device = findDeviceByKey(key);
+    const select = row.querySelector('[data-field="command"]');
+    const previous = select.value;
+    const commands = sceneCommandsForDevice(device);
+    select.innerHTML = commands.map(command => `<option value="${command}">${sceneCommandLabel(command)}</option>`).join('');
+    select.value = commands.indexOf(previous) === -1 ? commands[0] : previous;
+    syncSceneValueField(row);
+  }
+
+  function bindSceneEditor(root) {
+    const form = root.querySelector('#sceneForm');
+    if (!form) return;
+    form.querySelectorAll('[data-action-row]').forEach(row => {
+      row.querySelector('[data-field="device"]').addEventListener('change', () => refreshSceneCommands(row));
+      row.querySelector('[data-field="command"]').addEventListener('change', () => syncSceneValueField(row));
+      row.querySelector('[data-remove-action]').addEventListener('click', () => {
+        if (form.querySelectorAll('[data-action-row]').length <= 1) {
+          showSceneError('At least one action is required');
+          return;
+        }
+        row.remove();
+      });
+    });
+    form.querySelector('#addSceneAction').addEventListener('click', () => {
+      if (form.querySelectorAll('[data-action-row]').length >= 20) {
+        showSceneError('Too many actions (max 20)');
+        return;
+      }
+      sceneDraft = readSceneDraft(form);
+      sceneDraft.actions.push({ device_key: '', command: 'on', value: '' });
+      sceneEditorKey += 1;
+      renderSceneEditor();
+    });
+    form.querySelector('#cancelSceneBtn').addEventListener('click', () => {
+      sceneDraft = null;
+      renderScenesView();
+    });
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      saveSceneFromForm(form);
+    });
+  }
+
+  function demoSceneFromBody(id, body) {
+    return {
+      id: id,
+      name: body.name,
+      icon: body.icon || '',
+      emoji: body.icon || '',
+      desc: '',
+      actions: body.actions.map((action, index) => {
+        const key = action.smart_device_id != null ? 'smart:' + action.smart_device_id : 'local:' + action.device_id;
+        const device = findDeviceByKey(key);
+        return Object.assign({
+          position: index,
+          device_name: device ? device.name : '',
+          provider: device ? device.provider : null,
+          value: action.value == null ? null : action.value,
+        }, action);
+      }),
+      action_count: body.actions.length,
+    };
+  }
+
+  async function saveSceneFromForm(form) {
+    const draft = readSceneDraft(form);
+    const problem = validateSceneDraft(draft);
+    if (problem) {
+      showSceneError(problem);
+      return;
+    }
+    const body = sceneRequestBody(draft);
+    if (guestMode) {
+      if (draft.id == null) {
+        demoSceneSeq += 1;
+        state.scenes.push(demoSceneFromBody(demoSceneSeq, body));
+      } else {
+        const existing = state.scenes.find(item => String(item.id) === String(draft.id));
+        if (existing) Object.assign(existing, demoSceneFromBody(existing.id, body));
+      }
+      sceneDraft = null;
+      showToast('Saved in this demo. Nothing was sent to a server.', 'info');
+      renderScenesView();
+      renderScenesGrid();
+      return;
+    }
+    setButtonLoading('saveSceneBtn', true);
+    const path = draft.id == null ? '/scenes' : '/scenes/' + encodeURIComponent(draft.id);
+    const result = await apiRequest(path, {
+      method: draft.id == null ? 'POST' : 'PUT',
+      body: JSON.stringify(body),
+    });
+    setButtonLoading('saveSceneBtn', false);
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      showSceneError(routeMissingMessage(result, "Scenes aren't available on the server yet."));
+      return;
+    }
+    sceneDraft = null;
+    showToast(draft.id == null ? 'Scene created' : 'Scene saved', 'success');
+    await loadScenes();
+  }
+
+  async function deleteScene(id) {
+    if (guestMode) {
+      state.scenes = state.scenes.filter(item => String(item.id) !== String(id));
+      if (sceneDraft && String(sceneDraft.id) === String(id)) sceneDraft = null;
+      showToast('Deleted in this demo.', 'info');
+      renderScenesView();
+      renderScenesGrid();
+      return;
+    }
+    const result = await apiRequest('/scenes/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      showToast(routeMissingMessage(result, "Scenes aren't available on the server yet."), result.status === 404 ? 'info' : 'error');
+      renderScenesView();
+      return;
+    }
+    if (sceneDraft && String(sceneDraft.id) === String(id)) sceneDraft = null;
+    showToast('Scene deleted', 'success');
+    await loadScenes();
+  }
+
+  async function loadScenes() {
+    if (guestMode) {
+      scenesLoaded = true;
+      renderScenesGrid();
+      if (state.currentView === 'scenes') renderScenesView();
+      return;
+    }
+    const result = await apiRequest('/scenes', { method: 'GET' });
+    if (guestMode) return;
+    if (result.status === 401) {
+      await expireSession();
+      return;
+    }
+    if (!result.ok) {
+      scenesLoaded = true;
+      scenesLoadError = routeMissingMessage(result, "Scenes aren't available on the server yet.");
+      state.scenes = [];
+      renderScenesGrid();
+      if (state.currentView === 'scenes') renderScenesView();
+      return;
+    }
+    scenesLoadError = '';
+    state.scenes = (result.data && result.data.scenes) || [];
+    scenesLoaded = true;
+    renderScenesGrid();
+    if (state.currentView === 'scenes') renderScenesView();
+  }
+
+  function openNewSceneEditor() {
+    if (state.currentView !== 'scenes') window.location.hash = '#scenes';
+    if (!state.devices.length) {
+      showToast('Add or sync a device before creating a scene.', 'info');
+    }
+    sceneDraft = blankScene();
+    const first = sceneDevices()[0];
+    if (first) sceneDraft.actions[0].device_key = first.key;
+    sceneEditorKey += 1;
+    renderScenesView();
+    const editor = document.getElementById('sceneEditor');
+    if (editor) editor.scrollIntoView({ block: 'nearest' });
+  }
+
+  function openSceneEditor(id) {
+    const scene = state.scenes.find(item => String(item.id) === String(id));
+    if (!scene) return;
+    sceneDraft = draftFromScene(scene);
+    sceneEditorKey += 1;
+    renderScenesView();
+    const editor = document.getElementById('sceneEditor');
+    if (editor) editor.scrollIntoView({ block: 'nearest' });
+  }
+
+  function initSceneUi() {
+    const button = document.getElementById('newSceneBtn');
+    if (!button || button.dataset.bound === '1') return;
+    button.dataset.bound = '1';
+    button.addEventListener('click', () => openNewSceneEditor());
   }
 
   // =============================================
@@ -2584,6 +3292,13 @@
   let automationEditorKey = 0;
   let automationsLoaded = false;
   let demoAutomationSeq = 10;
+  let scenesLoaded = false;
+  let scenesLoadError = '';
+  let sceneDraft = null;
+  let sceneEditorKey = 0;
+  let demoSceneSeq = 10;
+  let pendingConfirm = null;
+  let sceneActivateStatus = {};
 
   function demoAutomations() {
     const runs = [{
@@ -3126,7 +3841,9 @@
             <button type="button" class="btn-sync-all" data-edit-automation="${escapeHtml(auto.id)}">Edit</button>
             <button type="button" class="btn-sync-all" data-run-automation="${escapeHtml(auto.id)}">Run now</button>
             <button type="button" class="btn-sync-all" data-history-automation="${escapeHtml(auto.id)}" aria-expanded="false">History</button>
-            <button type="button" class="btn-danger-quiet" data-delete-automation="${escapeHtml(auto.id)}">Delete</button>
+            ${isPendingConfirm('automation', auto.id)
+              ? inlineConfirmHtml('automation', auto.id)
+              : `<button type="button" class="btn-danger-quiet" data-delete-automation="${escapeHtml(auto.id)}">Delete</button>`}
           </div>
           <div class="automation-history" data-history-panel="${escapeHtml(auto.id)}" hidden></div>
         </article>`;
@@ -3166,8 +3883,11 @@
     container.querySelectorAll('[data-delete-automation]').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
-        deleteAutomation(btn.dataset.deleteAutomation);
+        requestInlineConfirm('automation', btn.dataset.deleteAutomation);
       });
+    });
+    bindInlineConfirms(container, (kind, id) => {
+      if (kind === 'automation') deleteAutomation(id);
     });
     container.querySelectorAll('[data-history-automation]').forEach(btn => {
       btn.addEventListener('click', (e) => {
@@ -3268,9 +3988,6 @@
   }
 
   async function deleteAutomation(id) {
-    const auto = state.automations.find(item => String(item.id) === String(id));
-    const name = auto ? auto.name : 'this automation';
-    if (!confirm('Delete ' + name + '? Its run history goes with it.')) return;
     if (guestMode) {
       state.automations = state.automations.filter(item => String(item.id) !== String(id));
       if (automationDraft && String(automationDraft.id) === String(id)) automationDraft = null;
@@ -3659,6 +4376,71 @@
       .replace(/'/g, '&#39;');
   }
 
+  function confirmKey(kind, id) {
+    return kind + ':' + String(id);
+  }
+
+  function isPendingConfirm(kind, id) {
+    return !!(pendingConfirm && pendingConfirm.kind === kind && String(pendingConfirm.id) === String(id));
+  }
+
+  function inlineConfirmHtml(kind, id) {
+    return `<span class="inline-confirm" data-confirm-kind="${escapeHtml(kind)}" data-confirm-id="${escapeHtml(id)}">
+      <button type="button" class="btn-danger" data-confirm-yes>Confirm</button>
+      <button type="button" class="btn-sync-all" data-confirm-no>Cancel</button>
+    </span>`;
+  }
+
+  function requestInlineConfirm(kind, id) {
+    pendingConfirm = { kind: kind, id: id };
+    refreshConfirmSurface(kind);
+  }
+
+  function clearInlineConfirm() {
+    const kind = pendingConfirm ? pendingConfirm.kind : '';
+    pendingConfirm = null;
+    if (kind) refreshConfirmSurface(kind);
+  }
+
+  function refreshConfirmSurface(kind) {
+    if (kind === 'automation') renderAutomationList();
+    else if (kind === 'scene') {
+      renderScenesGrid();
+      renderScenesView();
+    } else if (kind === 'disconnect') renderSmartProvidersGrid();
+    else if (kind === 'invite' || kind === 'user') loadAdminLists();
+    else if (kind === 'account') renderDeleteAccountConfirm();
+  }
+
+  function bindInlineConfirms(root, onConfirm) {
+    if (!root) return;
+    root.querySelectorAll('[data-confirm-yes]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const wrap = btn.closest('[data-confirm-kind]');
+        if (!wrap) return;
+        const kind = wrap.getAttribute('data-confirm-kind');
+        const id = wrap.getAttribute('data-confirm-id');
+        pendingConfirm = null;
+        onConfirm(kind, id);
+      });
+    });
+    root.querySelectorAll('[data-confirm-no]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        clearInlineConfirm();
+      });
+    });
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !pendingConfirm) return;
+    e.preventDefault();
+    clearInlineConfirm();
+  });
+
   // =============================================
   // RENDER: SETTINGS VIEW (Smart Integrations)
   // =============================================
@@ -3692,7 +4474,9 @@
       : (connected ? '<p class="ha-help">Connected. No Home Assistant devices yet.</p>' : '');
     const form = connected
       ? `<div class="ha-form-actions">
-           <button type="button" class="btn-connect-provider disconnect" data-provider-action="disconnect" data-provider="homeassistant">Disconnect</button>
+           ${isPendingConfirm('disconnect', 'homeassistant')
+             ? inlineConfirmHtml('disconnect', 'homeassistant')
+             : '<button type="button" class="btn-connect-provider disconnect" data-provider-action="disconnect" data-provider="homeassistant">Disconnect</button>'}
          </div>`
       : `<form id="haConnectForm" class="ha-connect-form" autocomplete="off">
            <label class="admin-field" for="haBaseUrl">Public HTTPS URL</label>
@@ -3732,10 +4516,13 @@
         ? `<div class="smart-provider-status"><span class="status-indicator connected"></span> Connected${p.last_sync ? ' · Last synced: ' + formatRelativeTime(p.last_sync) : ''}</div>`
         : `<div class="smart-provider-status"><span class="status-indicator"></span> Not connected</div>`;
 
+      const disconnectHtml = isPendingConfirm('disconnect', p.id)
+        ? inlineConfirmHtml('disconnect', p.id)
+        : `<button class="btn-connect-provider disconnect" data-provider-action="disconnect" data-provider="${escapeHtml(p.id)}">Disconnect</button>`;
       const actionsHtml = p.connected
         ? `<div class="smart-provider-actions">
              <button class="btn-connect-provider reconnect" data-provider-action="reconnect" data-provider="${escapeHtml(p.id)}">Update Key</button>
-             <button class="btn-connect-provider disconnect" data-provider-action="disconnect" data-provider="${escapeHtml(p.id)}">Disconnect</button>
+             ${disconnectHtml}
            </div>`
         : `<div class="smart-provider-actions">
              <button class="btn-connect-provider ${demo ? 'needs-account' : 'connect'}" data-provider-action="connect" data-provider="${escapeHtml(p.id)}">${demo ? 'Needs account' : 'Connect'}</button>
@@ -3776,9 +4563,13 @@
             showToast(DEMO_INTEGRATION_MESSAGE, 'info');
             return;
           }
-          handleDisconnect(provider);
+          requestInlineConfirm('disconnect', provider);
         }
       });
+    });
+
+    bindInlineConfirms(container, (kind, id) => {
+      if (kind === 'disconnect') handleDisconnect(id);
     });
 
     const haForm = document.getElementById('haConnectForm');
@@ -3964,10 +4755,6 @@
     const prov = smartProviders.find(p => p.id === provider);
     if (!prov) return;
 
-    // Simple confirmation
-    const confirmed = confirm(`Disconnect from ${prov.name}? This will remove all synced devices from this provider.`);
-    if (!confirmed) return;
-
     const result = await disconnectProvider(provider);
     if (result.ok) {
       showToast(result.data.message || 'Disconnected', 'success');
@@ -4100,6 +4887,11 @@
       rooms.innerHTML = skeletonDashboardRoomCards(4);
       rooms.setAttribute('aria-busy', 'true');
     }
+    const scenes = document.getElementById('scenesGrid');
+    if (scenes && !guestMode) {
+      scenes.innerHTML = skeletonSceneCards(4);
+      scenes.setAttribute('aria-busy', 'true');
+    }
   }
 
   // =============================================
@@ -4127,6 +4919,11 @@
         favoriteKnown: true,
       })),
       rooms: state.rooms.map(r => Object.assign({}, r)),
+      scenes: state.scenes.map(scene => Object.assign({}, scene, {
+        actions: (scene.actions || []).map(action => Object.assign({}, action, {
+          set: action.set ? Object.assign({}, action.set) : action.set,
+        })),
+      })),
     };
   }
 
@@ -4134,12 +4931,23 @@
     ensureSampleSnapshot();
     state.devices = sampleSnapshot.devices.map(d => Object.assign({}, d));
     state.rooms = sampleSnapshot.rooms.map(r => Object.assign({}, r));
+    state.scenes = sampleSnapshot.scenes.map(scene => Object.assign({}, scene, {
+      actions: (scene.actions || []).map(action => Object.assign({}, action, {
+        set: action.set ? Object.assign({}, action.set) : action.set,
+      })),
+    }));
     state.automations = demoAutomations();
     homeLocation = { latitude: 30.2672, longitude: -97.7431, timezone: 'America/Chicago' };
     automationDraft = null;
+    sceneDraft = null;
+    pendingConfirm = null;
+    sceneActivateStatus = {};
     automationsLoaded = true;
+    scenesLoaded = true;
+    scenesLoadError = '';
     homeReady = true;
     homeLoadError = '';
+    state.activeRoomFilter = 'all';
   }
 
   function mapLocalDevice(row) {
@@ -4486,6 +5294,50 @@
     });
   }
 
+  function renderDeleteAccountConfirm() {
+    const slot = document.getElementById('deleteAccountActions');
+    if (!slot) return;
+    if (isPendingConfirm('account', 'me')) {
+      slot.innerHTML = inlineConfirmHtml('account', 'me');
+      bindInlineConfirms(slot, () => submitDeleteAccount());
+      return;
+    }
+    slot.innerHTML = '<button type="submit" class="btn-danger" id="deleteAccountBtn">Delete my account</button>';
+  }
+
+  async function submitDeleteAccount() {
+    if (guestMode || !authToken) return;
+    hideAuthError('deleteAccountError');
+    const passwordInput = document.getElementById('deleteAccountPassword');
+    const password = passwordInput ? passwordInput.value : '';
+    if (!password) {
+      showAuthError('deleteAccountError', 'Enter your password to delete the account.');
+      renderDeleteAccountConfirm();
+      return;
+    }
+    const button = document.getElementById('deleteAccountBtn');
+    if (button) setButtonLoading('deleteAccountBtn', true);
+    const result = await apiRequest('/auth/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ password: password }),
+    });
+    if (button) setButtonLoading('deleteAccountBtn', false);
+    if (guestMode) return;
+    if (!result.ok) {
+      showAuthError('deleteAccountError', routeMissingMessage(result, "Account deletion isn't available on the server yet."));
+      renderDeleteAccountConfirm();
+      return;
+    }
+    if (passwordInput) passwordInput.value = '';
+    clearStoredSession();
+    authToken = null;
+    currentUser = null;
+    guestMode = false;
+    setSessionChrome();
+    showAuthScreen();
+    showToast('Account deleted', 'success');
+  }
+
   function initDeleteAccount() {
     const form = document.getElementById('deleteAccountForm');
     if (!form || form.dataset.bound === '1') return;
@@ -4500,27 +5352,7 @@
         showAuthError('deleteAccountError', 'Enter your password to delete the account.');
         return;
       }
-      const confirmed = confirm('Delete your TwiLight account? This cannot be undone.');
-      if (!confirmed) return;
-      setButtonLoading('deleteAccountBtn', true);
-      const result = await apiRequest('/auth/me', {
-        method: 'DELETE',
-        body: JSON.stringify({ password: password }),
-      });
-      setButtonLoading('deleteAccountBtn', false);
-      if (guestMode) return;
-      if (!result.ok) {
-        showAuthError('deleteAccountError', routeMissingMessage(result, "Account deletion isn't available on the server yet."));
-        return;
-      }
-      if (passwordInput) passwordInput.value = '';
-      clearStoredSession();
-      authToken = null;
-      currentUser = null;
-      guestMode = false;
-      setSessionChrome();
-      showAuthScreen();
-      showToast('Account deleted', 'success');
+      requestInlineConfirm('account', 'me');
     });
   }
 
@@ -4584,7 +5416,11 @@
       const revoked = inv.revoked || inv.revoked_at;
       const status = revoked ? 'Revoked' : used ? 'Used' : 'Open';
       const expiry = inv.expires_at ? ' · Expires ' + escapeHtml(formatWhen(inv.expires_at)) : '';
-      const action = revoked || used ? '' : `<button type="button" class="btn-danger-quiet" data-revoke-invite="${escapeHtml(code)}">Revoke</button>`;
+      const action = revoked || used
+        ? ''
+        : (isPendingConfirm('invite', code)
+          ? inlineConfirmHtml('invite', code)
+          : `<button type="button" class="btn-danger-quiet" data-revoke-invite="${escapeHtml(code)}">Revoke</button>`);
       return `
         <div class="admin-row">
           <div>
@@ -4595,7 +5431,10 @@
         </div>`;
     }).join('');
     el.querySelectorAll('[data-revoke-invite]').forEach(btn => {
-      btn.addEventListener('click', () => revokeInvite(btn.getAttribute('data-revoke-invite')));
+      btn.addEventListener('click', () => requestInlineConfirm('invite', btn.getAttribute('data-revoke-invite')));
+    });
+    bindInlineConfirms(el, (kind, id) => {
+      if (kind === 'invite') revokeInvite(id);
     });
   }
 
@@ -4624,12 +5463,20 @@
           </div>
           <div class="admin-row-actions">
             <button type="button" class="btn-sync-all" data-reset-user="${escapeHtml(id)}" data-reset-email="${escapeHtml(email)}">Send reset email</button>
-            <button type="button" class="btn-danger-quiet" data-delete-user="${escapeHtml(id)}" data-delete-email="${escapeHtml(email)}">Delete</button>
+            ${isPendingConfirm('user', id)
+              ? inlineConfirmHtml('user', id)
+              : `<button type="button" class="btn-danger-quiet" data-delete-user="${escapeHtml(id)}" data-delete-email="${escapeHtml(email)}">Delete</button>`}
           </div>
         </div>`;
     }).join('');
     el.querySelectorAll('[data-delete-user]').forEach(btn => {
-      btn.addEventListener('click', () => deleteAdminUser(btn.getAttribute('data-delete-user'), btn.getAttribute('data-delete-email')));
+      btn.addEventListener('click', () => requestInlineConfirm('user', btn.getAttribute('data-delete-user')));
+    });
+    bindInlineConfirms(el, (kind, id) => {
+      if (kind === 'user') {
+        const user = users.find(item => String(item.id) === String(id));
+        deleteAdminUser(id, user && user.email);
+      }
     });
     el.querySelectorAll('[data-reset-user]').forEach(btn => {
       btn.addEventListener('click', () => sendAdminReset(btn.getAttribute('data-reset-user'), btn.getAttribute('data-reset-email'), btn));
@@ -4748,8 +5595,6 @@
 
   async function deleteAdminUser(id, email) {
     if (id == null || id === '' || guestMode) return;
-    const label = email || 'this person';
-    if (!confirm('Delete ' + label + '? They will lose access.')) return;
     const result = await apiRequest('/admin/users/' + encodeURIComponent(id), { method: 'DELETE' });
     if (!result.ok) {
       showToast(routeMissingMessage(result, "Deleting people isn't available on the server yet."), result.status === 404 ? 'info' : 'error');
@@ -4926,6 +5771,7 @@
     showSkeleton();
     handleHash();
     loadHomeDevices();
+    loadScenes();
   }
 
   // =============================================
@@ -4939,6 +5785,7 @@
     initAdmin();
     initLocationForm();
     initAutomationUi();
+    initSceneUi();
     bindSyncButton();
     bindDeviceDetail();
     applyInviteFromUrl();

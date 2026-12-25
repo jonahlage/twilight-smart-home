@@ -984,6 +984,14 @@ html, body {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   padding: var(--space-6);
+  cursor: pointer;
+  transition: border-color var(--transition-interactive), box-shadow var(--transition-interactive), background var(--transition-interactive);
+}
+
+.room-detail-card:hover {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-md);
+  background: var(--color-surface-2);
 }
 
 .room-detail-header {
@@ -991,6 +999,12 @@ html, body {
   align-items: center;
   gap: var(--space-3);
   margin-bottom: var(--space-4);
+  cursor: pointer;
+  border-radius: var(--radius-md);
+}
+
+.room-detail-header:hover {
+  background: var(--color-accent-highlight);
 }
 
 .room-detail-icon {
@@ -1087,6 +1101,41 @@ html, body {
   gap: var(--space-3);
   margin-bottom: var(--space-4);
   flex-wrap: wrap;
+}
+
+.room-filter-bar {
+  margin-top: calc(var(--space-2) * -1);
+}
+
+.room-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  background: var(--color-accent-highlight);
+  border: 1px solid var(--color-accent);
+  color: var(--color-text);
+  min-height: 36px;
+}
+
+.room-filter-clear {
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.room-filter-clear:hover {
+  background: var(--color-surface-2);
 }
 
 .filter-btn {
@@ -1730,6 +1779,105 @@ html, body {
 
 .scene-activate-btn:active {
   transform: scale(0.98);
+}
+
+.scene-detail-actions,
+.scene-card-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  align-items: center;
+}
+
+.scene-detail-actions .scene-activate-btn {
+  margin-top: 0;
+  width: 100%;
+}
+
+.scene-detail-actions .inline-confirm {
+  grid-column: 2 / -1;
+}
+
+.scene-status {
+  margin-top: var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.scene-status.partial,
+.scene-status.error {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.scene-editor {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
+  margin-bottom: var(--space-4);
+  max-width: 720px;
+}
+
+.scene-editor h3 {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-weight: 600;
+  margin-bottom: var(--space-4);
+}
+
+.scene-editor .auth-field {
+  margin-bottom: var(--space-4);
+}
+
+.scene-editor input[type="text"],
+.scene-editor input[type="number"],
+.scene-editor input[type="color"],
+.scene-editor select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-3);
+}
+
+.scene-editor input[type="color"] {
+  padding: var(--space-1);
+  cursor: pointer;
+}
+
+.scene-action-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.8fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
+.scene-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.inline-confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.inline-confirm-slot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
 }
 
 /* Energy cost estimate */
@@ -2546,7 +2694,8 @@ html, body {
   }
 
   .trigger-fields,
-  .automation-action-row {
+  .automation-action-row,
+  .scene-action-row {
     grid-template-columns: 1fr;
   }
 
@@ -2559,8 +2708,20 @@ html, body {
   .automation-card-buttons .btn-admin-primary,
   .automation-card-buttons .btn-danger-quiet,
   .ha-form-actions .btn-admin-primary,
-  .ha-form-actions .btn-connect-provider {
+  .ha-form-actions .btn-connect-provider,
+  .scene-editor-actions .btn-admin-primary,
+  .scene-editor-actions .btn-sync-all,
+  .inline-confirm .btn-danger,
+  .inline-confirm .btn-sync-all {
     width: 100%;
+  }
+
+  .scene-detail-actions {
+    grid-template-columns: 1fr;
+  }
+
+  .scene-detail-actions .inline-confirm {
+    grid-column: auto;
   }
 
   .section-header {

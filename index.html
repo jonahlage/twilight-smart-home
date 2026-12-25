@@ -366,12 +366,15 @@
         </div>
 
         <!-- Scenes -->
-        <div class="section-header">
-          <h2 class="section-title">Scenes</h2>
-          <a class="section-link" href="#scenes">View all</a>
-        </div>
-        <div class="scenes-grid" id="scenesGrid">
-          <!-- Populated by JS -->
+        <div id="dashboardScenesBlock">
+          <div class="section-header">
+            <h2 class="section-title">Scenes</h2>
+            <a class="section-link" href="#scenes">View all</a>
+          </div>
+          <div id="dashboardScenesEmpty"></div>
+          <div class="scenes-grid" id="scenesGrid" aria-busy="true">
+            <!-- Populated by JS -->
+          </div>
         </div>
       </section>
 
@@ -398,6 +401,9 @@
         <div class="filter-bar" id="filterBar">
           <!-- Populated by JS -->
         </div>
+        <div class="filter-bar room-filter-bar" id="roomFilterBar">
+          <!-- Populated by JS -->
+        </div>
         <div id="devicesEmpty"></div>
         <div class="device-grid" id="allDevicesGrid" aria-busy="true">
           <!-- Populated by JS -->
@@ -408,8 +414,11 @@
       <section class="view" id="view-scenes">
         <div class="section-header" style="margin-top:0;">
           <h2 class="section-title">Scenes</h2>
+          <button type="button" class="btn-admin-primary" id="newSceneBtn">New scene</button>
         </div>
-        <div class="scenes-view-grid" id="scenesViewGrid">
+        <div id="sceneEditor" hidden></div>
+        <div id="scenesEmpty"></div>
+        <div class="scenes-view-grid" id="scenesViewGrid" aria-busy="true">
           <!-- Populated by JS -->
         </div>
       </section>
@@ -620,7 +629,9 @@
               <div class="auth-status-slot">
                 <div class="auth-error" id="deleteAccountError" role="alert"></div>
               </div>
-              <button type="submit" class="btn-danger" id="deleteAccountBtn">Delete my account</button>
+              <div class="inline-confirm-slot" id="deleteAccountActions">
+                <button type="submit" class="btn-danger" id="deleteAccountBtn">Delete my account</button>
+              </div>
             </form>
           </div>
         </div>
