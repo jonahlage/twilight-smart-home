@@ -3699,7 +3699,7 @@
            <input class="setting-input" id="haBaseUrl" type="url" inputmode="url" placeholder="https://abcd1234.ui.nabu.casa" autocomplete="off" ${demo ? 'disabled' : ''}>
            <label class="admin-field" for="haToken">Long-lived access token</label>
            <input class="setting-input" id="haToken" type="password" placeholder="Paste the token" autocomplete="off" minlength="20" ${demo ? 'disabled' : ''}>
-           <div class="auth-error" id="haConnectError" role="alert"></div>
+           <div class="auth-status-slot"><div class="auth-error" id="haConnectError" role="alert"></div></div>
            <div class="ha-form-actions">
              <button type="submit" class="btn-admin-primary" id="haConnectBtn">${demo ? 'Needs account' : 'Connect'}</button>
            </div>

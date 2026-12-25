@@ -61,8 +61,10 @@
               <button type="button" class="auth-inline-link" id="forgotPasswordLink">Forgot password?</button>
             </div>
 
-            <div class="auth-success" id="loginSuccess" role="status"></div>
-            <div class="auth-error" id="loginError" role="alert"></div>
+            <div class="auth-status-slot">
+              <div class="auth-success" id="loginSuccess" role="status"></div>
+              <div class="auth-error" id="loginError" role="alert"></div>
+            </div>
 
             <button type="submit" class="auth-submit-btn" id="loginBtn">
               <span class="btn-text">Sign in</span>
@@ -113,7 +115,9 @@
               <input type="text" id="regInvite" name="invite_code" placeholder="Invite code" autocomplete="off" maxlength="64" spellcheck="false">
             </div>
 
-            <div class="auth-error" id="registerError" role="alert"></div>
+            <div class="auth-status-slot">
+              <div class="auth-error" id="registerError" role="alert"></div>
+            </div>
 
             <button type="submit" class="auth-submit-btn" id="registerBtn">
               <span class="btn-text">Create account</span>
@@ -131,8 +135,10 @@
               <input type="email" id="forgotEmail" name="email" placeholder="you@example.com" required autocomplete="email">
             </div>
 
-            <div class="auth-success" id="forgotSuccess" role="status"></div>
-            <div class="auth-error" id="forgotError" role="alert"></div>
+            <div class="auth-status-slot">
+              <div class="auth-success" id="forgotSuccess" role="status"></div>
+              <div class="auth-error" id="forgotError" role="alert"></div>
+            </div>
 
             <button type="submit" class="auth-submit-btn" id="forgotBtn">
               <span class="btn-text">Send reset link</span>
@@ -165,8 +171,10 @@
               </div>
             </div>
 
-            <div class="auth-success" id="resetSuccess" role="status"></div>
-            <div class="auth-error" id="resetError" role="alert"></div>
+            <div class="auth-status-slot">
+              <div class="auth-success" id="resetSuccess" role="status"></div>
+              <div class="auth-error" id="resetError" role="alert"></div>
+            </div>
 
             <button type="submit" class="auth-submit-btn" id="resetBtn">
               <span class="btn-text">Update password</span>
@@ -476,7 +484,9 @@
                 <input class="setting-input" id="inviteExpires" type="number" min="1" max="365" step="1" inputmode="numeric" placeholder="No expiry" aria-describedby="adminInviteError">
                 <button type="submit" class="btn-admin-primary" id="createInviteBtn">Create invite</button>
               </div>
-              <div class="auth-error" id="adminInviteError" role="alert"></div>
+              <div class="auth-status-slot">
+                <div class="auth-error" id="adminInviteError" role="alert"></div>
+              </div>
             </form>
             <div id="adminInviteResult" class="admin-invite-result" hidden></div>
           </div>
@@ -535,7 +545,9 @@
                     </button>
                   </div>
                 </div>
-                <div class="auth-error" id="smartConnectError" role="alert"></div>
+                <div class="auth-status-slot">
+                  <div class="auth-error" id="smartConnectError" role="alert"></div>
+                </div>
                 <div class="smart-connect-actions">
                   <button type="button" class="btn-cancel" id="smartConnectCancel">Cancel</button>
                   <button type="submit" class="auth-submit-btn" id="smartConnectBtn">
@@ -569,7 +581,9 @@
                 <button type="button" class="btn-sync-all" id="useMyLocationBtn">Use my location</button>
                 <button type="submit" class="btn-admin-primary" id="saveLocationBtn">Save location</button>
               </div>
-              <div class="auth-error" id="locationError" role="alert"></div>
+              <div class="auth-status-slot">
+                <div class="auth-error" id="locationError" role="alert"></div>
+              </div>
               <p class="location-saved" id="locationSaved" hidden></p>
             </form>
           </div>
@@ -603,7 +617,9 @@
                   </button>
                 </div>
               </div>
-              <div class="auth-error" id="deleteAccountError" role="alert"></div>
+              <div class="auth-status-slot">
+                <div class="auth-error" id="deleteAccountError" role="alert"></div>
+              </div>
               <button type="submit" class="btn-danger" id="deleteAccountBtn">Delete my account</button>
             </form>
           </div>

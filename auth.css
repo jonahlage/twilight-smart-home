@@ -131,7 +131,7 @@
 /* ===== RIGHT FORM PANEL ===== */
 .auth-form-panel {
   display: flex;
-  align-items: center;
+  align-items: safe center;
   justify-content: center;
   padding: var(--space-8);
   background: var(--color-bg);
@@ -397,40 +397,36 @@
 }
 
 /* ===== ERROR / SUCCESS MESSAGES ===== */
+.auth-status-slot {
+  min-height: 2.75rem;
+  margin-bottom: var(--space-4);
+}
+
 .auth-error,
 .auth-success {
   font-size: var(--text-sm);
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
-  margin-bottom: var(--space-4);
-  min-height: 2.75rem;
-  display: flex;
+  display: none;
   align-items: center;
   gap: var(--space-2);
-  border: 1px solid transparent;
-  background: transparent;
-  visibility: hidden;
 }
 
 .auth-error {
   color: var(--color-danger);
+  background: var(--color-danger-highlight);
+  border: 1px solid oklch(0.68 0.15 25 / 0.3);
 }
 
 .auth-success {
   color: var(--color-success);
-}
-
-.auth-error.visible {
-  visibility: visible;
-  background: var(--color-danger-highlight);
-  border-color: oklch(0.68 0.15 25 / 0.3);
-  animation: authFadeIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.auth-success.visible {
-  visibility: visible;
   background: var(--color-success-highlight);
-  border-color: oklch(0.72 0.15 155 / 0.3);
+  border: 1px solid oklch(0.72 0.15 155 / 0.3);
+}
+
+.auth-error.visible,
+.auth-success.visible {
+  display: flex;
   animation: authFadeIn 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
