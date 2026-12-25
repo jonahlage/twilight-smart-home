@@ -3,19 +3,20 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' https://api.twilighthome.app http://localhost:5000 http://127.0.0.1:5000; media-src 'self'; worker-src 'none'">
   <title>TwiLight Smart Home</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="alternate icon" href="./favicon.ico" type="image/x-icon">
   <link rel="apple-touch-icon" href="./apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300..700;1,9..40,300..700&family=Space+Grotesk:wght@400..700&display=swap">
   <link rel="stylesheet" href="./base.css">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./auth.css">
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js" defer></script>
 </head>
 <body>
-  <a href="#main-content" class="sr-only" style="position:absolute;top:0;left:0;padding:var(--space-2) var(--space-4);background:var(--color-accent);color:var(--color-text-inverse);z-index:100;border-radius:0 0 var(--radius-md) 0;" onfocus="this.classList.remove('sr-only')" onblur="this.classList.add('sr-only')">Skip to content</a>
+  <a href="#main-content" class="sr-only" id="skipToContent" style="position:absolute;top:0;left:0;padding:var(--space-2) var(--space-4);background:var(--color-accent);color:var(--color-text-inverse);z-index:100;border-radius:0 0 var(--radius-md) 0;">Skip to content</a>
 
   <!-- AUTH SCREEN -->
   <div class="auth-screen" id="authScreen">
@@ -198,7 +199,7 @@
   </div>
 
   <!-- Sidebar Overlay (mobile) -->
-  <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
+  <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
   <div class="dashboard" id="dashboardContainer" style="display: none;">
     <!-- ===== SIDEBAR ===== -->
@@ -281,7 +282,7 @@
 
     <!-- ===== HEADER ===== -->
     <header class="header">
-      <button class="hamburger-btn" id="hamburgerBtn" aria-label="Open menu" onclick="toggleSidebar()">
+      <button class="hamburger-btn" id="hamburgerBtn" aria-label="Open menu">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
       </button>
 
@@ -293,7 +294,7 @@
       </div>
 
       <div class="header-actions">
-        <button class="icon-btn" id="themeToggle" data-theme-toggle aria-label="Switch to light mode" onclick="toggleTheme()">
+        <button class="icon-btn" id="themeToggle" data-theme-toggle aria-label="Switch to light mode">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
         </button>
       </div>
