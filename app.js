@@ -1191,6 +1191,20 @@
     document.getElementById('sidebarOverlay').classList.remove('open');
   };
 
+  function bindChromeControls() {
+    const skip = document.getElementById('skipToContent');
+    if (skip) {
+      skip.addEventListener('focus', () => skip.classList.remove('sr-only'));
+      skip.addEventListener('blur', () => skip.classList.add('sr-only'));
+    }
+    const overlay = document.getElementById('sidebarOverlay');
+    if (overlay) overlay.addEventListener('click', closeSidebar);
+    const hamburger = document.getElementById('hamburgerBtn');
+    if (hamburger) hamburger.addEventListener('click', toggleSidebar);
+    const themeToggle = document.getElementById('themeToggle');
+    if (themeToggle) themeToggle.addEventListener('click', toggleTheme);
+  }
+
   // =============================================
   // ROUTING
   // =============================================
@@ -1308,36 +1322,51 @@
 
   function renderSparkline() {
     const canvas = document.getElementById('sparklineEnergy');
-    if (!canvas || typeof Chart === 'undefined') return;
+    if (!canvas) return;
     const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-    // Destroy existing chart if any
-    if (canvas._chart) canvas._chart.destroy();
+    const series = (state.energyData && state.energyData.daily && state.energyData.daily.data) || [];
+    const cssWidth = Math.max(1, Math.round(canvas.clientWidth || (canvas.parentElement && canvas.parentElement.clientWidth) || 160));
+    const cssHeight = Math.max(1, Math.round(canvas.clientHeight || 28));
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(cssWidth * dpr);
+    canvas.height = Math.round(cssHeight * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+    if (series.length < 2) return;
 
-    const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim();
-
-    canvas._chart = new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: state.energyData.daily.labels,
-        datasets: [{
-          data: state.energyData.daily.data,
-          borderColor: accentColor || '#d4a050',
-          backgroundColor: (accentColor || '#d4a050') + '22',
-          borderWidth: 2,
-          fill: true,
-          tension: 0.4,
-          pointRadius: 0,
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false }, tooltip: { enabled: false } },
-        scales: { x: { display: false }, y: { display: false } },
-        animation: { duration: 600, easing: 'easeOutQuart' },
-      }
+    const accentColor = getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim() || '#d4a050';
+    const min = Math.min.apply(null, series);
+    const max = Math.max.apply(null, series);
+    const range = max - min || 1;
+    const padY = 2;
+    const points = series.map((value, index) => {
+      const x = (index / (series.length - 1)) * cssWidth;
+      const y = cssHeight - padY - ((value - min) / range) * (cssHeight - padY * 2);
+      return [x, y];
     });
+
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], cssHeight);
+    points.forEach(([x, y]) => ctx.lineTo(x, y));
+    ctx.lineTo(points[points.length - 1][0], cssHeight);
+    ctx.closePath();
+    ctx.fillStyle = accentColor;
+    ctx.globalAlpha = 0.13;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.beginPath();
+    points.forEach(([x, y], index) => {
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.stroke();
   }
 
   // =============================================
@@ -4141,12 +4170,52 @@
   // =============================================
   // RENDER: ENERGY VIEW
   // =============================================
+  const CHART_JS_SRC = 'https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js';
+  // sha384 of the jsDelivr chart.umd.min.js file for Chart.js 4.6.2.
+  const CHART_JS_INTEGRITY = 'sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0';
   let energyChartInstance = null;
+  let chartJsLoader = null;
+
+  function loadChartJs() {
+    if (typeof Chart !== 'undefined') return Promise.resolve(true);
+    if (chartJsLoader) return chartJsLoader;
+
+    chartJsLoader = new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = CHART_JS_SRC;
+      script.integrity = CHART_JS_INTEGRITY;
+      script.crossOrigin = 'anonymous';
+      script.async = true;
+      script.onload = () => {
+        if (typeof Chart === 'undefined') {
+          chartJsLoader = null;
+          script.remove();
+          resolve(false);
+          return;
+        }
+        resolve(true);
+      };
+      script.onerror = () => {
+        chartJsLoader = null;
+        script.remove();
+        resolve(false);
+      };
+      document.head.appendChild(script);
+    }).catch(() => {
+      chartJsLoader = null;
+      return false;
+    });
+
+    return chartJsLoader;
+  }
 
   function renderEnergyView() {
-    renderEnergyChart();
     renderEnergyBreakdown();
     attachChartTabs();
+    loadChartJs().then((loaded) => {
+      if (!loaded) return;
+      if (state.currentView === 'energy') renderEnergyChart();
+    }).catch(() => {});
   }
 
   function renderEnergyChart() {
@@ -5788,6 +5857,7 @@
     initSceneUi();
     bindSyncButton();
     bindDeviceDetail();
+    bindChromeControls();
     applyInviteFromUrl();
 
     // Deep link: sample home only. Do not call /auth/me or anything else.
